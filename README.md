@@ -94,6 +94,10 @@ For the column reduction: `EDGEWISE_SWEEP_AT` (16), `EDGEWISE_BUCKET_QUEUE`
 The pass over the edges is one thread. The column reduction uses as many as
 `RAYON_NUM_THREADS` allows.
 
+On Linux with glibc 2.35 or newer, `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, set
+before the program or Python starts, puts large arrays on large pages. In one
+informal look that took 4 to 16 % off the time, most on large inputs.
+
 ## Limits
 
 - Above dimension 2, above the prime 127 and beyond 32,768 points the column
@@ -115,7 +119,7 @@ The pass over the edges is one thread. The column reduction uses as many as
 | `src/matrix`, `src/types`, `src/utils` | matrices and cofacets; words of the engine; arithmetic |
 | `src/python.rs`, `python/edgewise` | the Python package |
 | `src/main.rs` | the program |
-| `benchmarks` | timings, with their data and scripts |
+| `benchmarks` | timings and the scripts that made them |
 
 ## Licence
 
