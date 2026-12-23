@@ -1,0 +1,89 @@
+"""Calls from several threads and processes, and the reports on progress."""
+
+import multiprocessing
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import numpy as np
+import pytest
+
+from edgewise import _core, ripser
+from inputs import KINDS, everything, upper_entries
+
+FORMS = {"dense": np.asarray, "sparse": upper_entries}
+COLUMNS = "EDGEWISE_ONE_PASS_H1"
+
+
+def compute(d):
+    return everything(ripser(d, maxdim=2, coeff=47, distance_matrix=True, do_cocycles=True))
+
+
+@pytest.mark.parametrize("columns", [False, True])
+@pytest.mark.parametrize("form", FORMS)
+def test_calls_at_the_same_time(form, columns, monkeypatch):
+    if columns:
+        monkeypatch.setenv(COLUMNS, "0")
+    rng = np.random.default_rng(21)
+    inputs = [FORMS[form](KINDS[kind](90, rng)) for kind in ("sphere", "torus", "rounded sphere")]
+    want = [compute(x) for x in inputs]
+    gate = Barrier(6)
+
+    def one(k):
+        gate.wait()
+        return compute(inputs[k % 3])
+
+    with ThreadPoolExecutor(6) as pool:
+        got = list(pool.map(one, range(6)))
+    assert got == want * 2
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="fork is only safe with NumPy on Linux")
+def test_forked_children_do_not_hang(monkeypatch):
+    monkeypatch.setenv(COLUMNS, "0")
+    d = KINDS["sphere"](200, np.random.default_rng(22))
+    want = compute(d)  # starts the threads of this process
+    with multiprocessing.get_context("fork").Pool(2) as pool:
+        assert pool.map_async(compute, [d] * 4).get(timeout=60) == [want] * 4
+
+
+@pytest.mark.parametrize("columns", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+def test_callback(columns, fails, monkeypatch):
+    if columns:
+        monkeypatch.setenv(COLUMNS, "0")
+    d = KINDS["sphere"](60, np.random.default_rng(23))
+    events = []
+
+    def tell(done, total, what):
+        events.append((done, total, what))
+        if fails:
+            raise RuntimeError("from the callback")
+
+    want = _core.ripser_square(d, 2, np.inf, 47, True)
+    got = _core.ripser_square(
+        d, 2, np.inf, 47, True, progress_callback=tell, progress_update_interval=0.0
+    )
+    assert everything(got) == everything(want)
+    assert len(events) > 2 and all(0 <= done <= total for done, total, _ in events)
+    assert events[-1][0] == events[-1][1] and events[-1][2].startswith("Completed")
+
+
+def test_progress_bar(capfd):
+    pytest.importorskip("tqdm")
+    d = KINDS["sphere"](60, np.random.default_rng(24))
+    want = ripser(d, maxdim=2, distance_matrix=True)
+    got = ripser(
+        d, maxdim=2, distance_matrix=True, progress_bar=True, progress_update_interval=0.0
+    )
+    assert everything(got) == everything(want)
+    assert "100%" in capfd.readouterr().err
+
+
+def test_a_refused_call_leaves_nothing_behind():
+    d = KINDS["sphere"](40, np.random.default_rng(25))
+    want = compute(d)
+    with ThreadPoolExecutor(2) as pool:
+        with pytest.raises(ValueError, match="prime"):
+            pool.submit(ripser, d, 2, np.inf, 4, True).result()
+        assert pool.submit(compute, d).result() == want

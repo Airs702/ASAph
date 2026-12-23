@@ -1,26 +1,18 @@
-#[derive(Debug, Clone, PartialEq)]
+/// A bar. Its death is infinite when it never ends below the threshold.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PersistencePair {
     pub birth: f32,
     pub death: f32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct CocycleSimplex {
-    pub indices: Vec<usize>,
-    pub value: f32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct RepresentativeCocycle {
-    pub simplices: Vec<CocycleSimplex>,
-}
-
-// Alias for compatibility
-pub type Cocycle = RepresentativeCocycle;
-
 #[derive(Debug, Clone)]
 pub struct RipsResults {
+    /// The bars of dimension 0, 1, ...; those of length zero are left out.
     pub births_and_deaths_by_dim: Vec<Vec<PersistencePair>>,
-    pub flat_cocycles_by_dim: Vec<Vec<Vec<i32>>>, // Flat format compatible with C++
+    /// A cocycle for every bar from dimension 1 on, in the same order, if they
+    /// were asked for. It is the vertices and the coefficient of its first
+    /// simplex, then of its second, and so on.
+    pub flat_cocycles_by_dim: Vec<Vec<Vec<i32>>>,
+    /// Edges up to the threshold.
     pub num_edges: usize,
 }

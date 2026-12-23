@@ -1,105 +1,22 @@
-use numpy::{PyArray1, PyReadonlyArray1, PyReadonlyArray2};
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
+
+//! The Python module `edgewise._core`. What callers see is in
+//! python/edgewise/__init__.py, which checks and converts their arguments.
+
+// one argument per option of the Python function
+#![allow(clippy::too_many_arguments)]
+
+use crate::engine::{rips_dense, rips_sparse, Options, Progress};
+use crate::matrix::DenseDistanceMatrix;
+use crate::types::RipsResults;
+use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-
-mod asa;
-pub mod core;
-pub mod gpu;
-pub mod gpu_assembly;
-pub mod matrix;
-pub mod pivot_sharded;
-pub mod pivot_sorted;
-pub mod types;
-pub mod utils;
-
-use core::{lower_from_condensed, rips_dm_sparse_with_callback_and_interval, rips_lower};
-use matrix::dense::CompressedDistanceMatrix;
 use std::sync::OnceLock;
 #[cfg(feature = "parallel")]
 use std::sync::{Arc, Mutex};
-use types::RipsResults;
-
-// pub mod ripser_old;
-// use ripser_old::{
-//     rips_dm, rips_dm_sparse,                            // High-performance versions
-//     rips_dm_sparse_with_callback_and_interval, // Full-feature versions
-//     rips_dm_with_callback_and_interval,
-//     RipsResults,
-// };
-
-/// Birth, death, birth, death, ... for every dimension.
-fn flat_pairs(by_dim: Vec<Vec<types::PersistencePair>>) -> Vec<Vec<f32>> {
-    by_dim
-        .into_iter()
-        .map(|pairs| pairs.iter().flat_map(|p| [p.birth, p.death]).collect())
-        .collect()
-}
-
-/// Convert RipsResults to Python dictionary matching original ripser.py interface
-fn results_to_python_dict(py: Python, results: RipsResults) -> PyResult<Py<PyAny>> {
-    let dict = PyDict::new(py);
-
-    let births_and_deaths_by_dim = flat_pairs(results.births_and_deaths_by_dim);
-
-    // Use flat cocycles format directly (compatible with original ripser.py)
-    let cocycles_by_dim = results.flat_cocycles_by_dim;
-
-    // Keep flat format as backup
-    let flat_cocycles_by_dim = cocycles_by_dim.clone();
-
-    dict.set_item("births_and_deaths_by_dim", births_and_deaths_by_dim)?;
-    dict.set_item("cocycles_by_dim", cocycles_by_dim)?;
-    dict.set_item("flat_cocycles_by_dim", flat_cocycles_by_dim)?;
-    dict.set_item("num_edges", results.num_edges)?;
-
-    Ok(dict.into())
-}
-
-/// Ripser implementation for dense distance matrices
-///
-/// Parameters:
-/// - D: Lower triangular distance matrix as 1D array
-/// - maxdim: Maximum dimension for persistent homology
-/// - thresh: Distance threshold for Rips complex construction  
-/// - coeff: Coefficient field (prime number)
-/// - do_cocycles: Whether to compute representative cocycles
-/// - verbose: Whether to show debug output
-/// - progress_bar: Whether to show progress bar
-/// - progress_callback: Optional Python callback function for progress reporting
-/// - progress_update_interval: Progress update interval in seconds (default 3.0)
-#[pyfunction]
-#[pyo3(signature = (d, maxdim, thresh, coeff, do_cocycles, verbose = false, progress_bar = false, progress_callback = None, progress_update_interval = 3.0))]
-fn ripser_dm(
-    py: Python,
-    d: PyReadonlyArray1<f32>,
-    maxdim: i32,
-    thresh: f32,
-    coeff: i32,
-    do_cocycles: bool,
-    verbose: bool,
-    progress_bar: bool,
-    progress_callback: Option<Py<PyAny>>,
-    progress_update_interval: f64,
-) -> PyResult<Py<PyAny>> {
-    // The lower layout is an owned snapshot: PyReadonlyArray guards this borrow
-    // but does not stop another Python thread from writing to the array once
-    // the reduction has detached.
-    let dist = lower_from_condensed(d.as_slice()?).map_err(PyValueError::new_err)?;
-    let results = run_dense(
-        py,
-        dist,
-        maxdim,
-        thresh,
-        coeff,
-        do_cocycles,
-        verbose,
-        progress_bar,
-        progress_callback,
-        progress_update_interval,
-    )?;
-    results_to_python_dict(py, results)
-}
+use std::time::Duration;
 
 /// A square distance matrix as numpy holds it.
 #[derive(FromPyObject)]
@@ -108,93 +25,97 @@ enum Square<'py> {
     Double(PyReadonlyArray2<'py, f64>),
 }
 
-/// `ripser_dm` on a square matrix, of which the upper triangle is read. The
-/// caller needs no second copy of the distances. The cocycles come back as
-/// int64 arrays, under "flat_cocycles_by_dim" only.
-#[pyfunction]
-#[pyo3(signature = (d, maxdim, thresh, coeff, do_cocycles, verbose = false, progress_bar = false, progress_callback = None, progress_update_interval = 3.0))]
-#[allow(clippy::too_many_arguments)]
-fn ripser_square(
-    py: Python,
-    d: Square,
+/// The upper triangle of a square matrix. It is copied, here as below: numpy
+/// does not keep another Python thread from writing to an array that is being
+/// read.
+fn upper_triangle<T: numpy::Element + Copy>(
+    d: &PyReadonlyArray2<T>,
+    single: impl Fn(T) -> f32,
+) -> Result<DenseDistanceMatrix, String> {
+    let view = d.as_array();
+    let (n, columns) = view.dim();
+    if n != columns {
+        return Err("Distance matrix is not square".to_string());
+    }
+    if n == 0 {
+        return Err("Distance matrix is empty".to_string());
+    }
+    match view.to_slice() {
+        Some(s) => DenseDistanceMatrix::from_upper_triangle(n, |i, j| single(s[i * n + j])),
+        None => DenseDistanceMatrix::from_upper_triangle(n, |i, j| single(view[[i, j]])),
+    }
+}
+
+fn options(
     maxdim: i32,
     thresh: f32,
     coeff: i32,
     do_cocycles: bool,
     verbose: bool,
-    progress_bar: bool,
-    progress_callback: Option<Py<PyAny>>,
-    progress_update_interval: f64,
-) -> PyResult<Py<PyAny>> {
-    fn lower<T: numpy::Element + Copy>(
-        d: &PyReadonlyArray2<T>,
-        single: impl Fn(T) -> f32,
-    ) -> Result<CompressedDistanceMatrix<true>, String> {
-        let view = d.as_array();
-        let (n, columns) = view.dim();
-        if n != columns {
-            return Err("Distance matrix is not square".to_string());
-        }
-        if n == 0 {
-            return Err("Distance matrix is empty".to_string());
-        }
-        match view.to_slice() {
-            Some(s) => {
-                CompressedDistanceMatrix::from_upper_triangle(n, |i, j| single(s[i * n + j]))
-            }
-            None => CompressedDistanceMatrix::from_upper_triangle(n, |i, j| single(view[[i, j]])),
-        }
-    }
-    let dist = match &d {
-        Square::Single(d) => lower(d, |x| x),
-        Square::Double(d) => lower(d, |x| x as f32),
-    }
-    .map_err(PyValueError::new_err)?;
-    let results = run_dense(
-        py,
-        dist,
-        maxdim,
-        thresh,
-        coeff,
-        do_cocycles,
+    callback: Option<Py<PyAny>>,
+    interval: f64,
+) -> PyResult<Options> {
+    let progress_interval = Duration::try_from_secs_f64(interval)
+        .map_err(|e| PyValueError::new_err(format!("progress_update_interval: {e}")))?;
+    let progress = callback.map(|callback| -> Progress {
+        Box::new(move |done, total, what| {
+            Python::attach(|py| {
+                // a display that fails must not cost the result
+                let _ = callback.call1(py, (done, total, what));
+            })
+        })
+    });
+    Ok(Options {
+        max_dim: maxdim,
+        threshold: thresh,
+        modulus: coeff,
+        cocycles: do_cocycles,
         verbose,
-        progress_bar,
-        progress_callback,
-        progress_update_interval,
-    )?;
-
-    let dict = PyDict::new(py);
-    dict.set_item(
-        "births_and_deaths_by_dim",
-        flat_pairs(results.births_and_deaths_by_dim),
-    )?;
-    let by_dim = PyList::empty(py);
-    for cocycles in results.flat_cocycles_by_dim {
-        let list = PyList::empty(py);
-        for c in cocycles {
-            list.append(PyArray1::from_iter(py, c.into_iter().map(i64::from)))?;
-        }
-        by_dim.append(list)?;
-    }
-    dict.set_item("flat_cocycles_by_dim", by_dim)?;
-    dict.set_item("num_edges", results.num_edges)?;
-    Ok(dict.into())
+        progress,
+        progress_interval,
+    })
 }
 
-/// Run `job`, without the GIL unless it reports progress to Python.
+/// Bars as rows of birth and death; a cocycle as rows of the vertices of a
+/// simplex and its coefficient.
+fn to_python(py: Python<'_>, results: RipsResults) -> PyResult<Bound<'_, PyDict>> {
+    let dgms = PyList::empty(py);
+    for bars in &results.births_and_deaths_by_dim {
+        let flat = bars.iter().flat_map(|b| [b.birth, b.death]).map(f64::from);
+        dgms.append(PyArray1::from_iter(py, flat).reshape([bars.len(), 2])?)?;
+    }
+    let cocycles = PyList::empty(py);
+    for (dim, of_dim) in results.flat_cocycles_by_dim.iter().enumerate() {
+        let list = PyList::empty(py);
+        for c in of_dim {
+            let flat = PyArray1::from_iter(py, c.iter().map(|&x| i64::from(x)));
+            list.append(flat.reshape([c.len() / (dim + 2), dim + 2])?)?;
+        }
+        cocycles.append(list)?;
+    }
+    let dict = PyDict::new(py);
+    dict.set_item("dgms", dgms)?;
+    dict.set_item("cocycles", cocycles)?;
+    dict.set_item("num_edges", results.num_edges)?;
+    Ok(dict)
+}
+
+/// Run `job` without the interpreter lock.
 ///
 /// A forked child inherits the state of rayon's global pool but not its
 /// threads, and would wait for them forever. It gets a pool of its own.
-fn compute<R: Send>(py: Python, attached: bool, job: impl FnOnce() -> R + Send) -> R {
-    #[cfg(feature = "parallel")]
-    if let Some(pool) = pool_after_fork() {
-        return py.detach(|| pool.install(job));
-    }
-    if attached {
+fn compute(
+    py: Python<'_>,
+    job: impl FnOnce() -> Result<RipsResults, String> + Send,
+) -> PyResult<Bound<'_, PyDict>> {
+    let results = py.detach(|| {
+        #[cfg(feature = "parallel")]
+        if let Some(pool) = pool_after_fork() {
+            return pool.install(job);
+        }
         job()
-    } else {
-        py.detach(job)
-    }
+    });
+    to_python(py, results.map_err(PyValueError::new_err)?)
 }
 
 /// The process that imported the module.
@@ -216,134 +137,104 @@ fn pool_after_fork() -> Option<Arc<rayon::ThreadPool>> {
     pool.as_ref().map(|p| p.1.clone())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_dense(
-    py: Python,
-    dist: CompressedDistanceMatrix<true>,
+/// From a square matrix, of which the upper triangle is read.
+#[pyfunction]
+#[pyo3(signature = (d, maxdim, thresh, coeff, do_cocycles, verbose = false, progress_callback = None, progress_update_interval = 3.0))]
+fn ripser_square<'py>(
+    py: Python<'py>,
+    d: Square<'py>,
     maxdim: i32,
     thresh: f32,
     coeff: i32,
     do_cocycles: bool,
     verbose: bool,
-    progress_bar: bool,
     progress_callback: Option<Py<PyAny>>,
     progress_update_interval: f64,
-) -> PyResult<RipsResults> {
-    let attached = progress_bar || verbose || progress_callback.is_some();
-    let run = move || {
-        rips_lower(
-            dist,
-            coeff,
-            maxdim,
-            thresh,
-            do_cocycles,
-            verbose,
-            progress_bar,
-            progress_callback,
-            progress_update_interval,
-        )
-    };
-    compute(py, attached, run).map_err(PyValueError::new_err)
+) -> PyResult<Bound<'py, PyDict>> {
+    let options = options(
+        maxdim,
+        thresh,
+        coeff,
+        do_cocycles,
+        verbose,
+        progress_callback,
+        progress_update_interval,
+    )?;
+    let dist = match &d {
+        Square::Single(d) => upper_triangle(d, |x| x),
+        Square::Double(d) => upper_triangle(d, |x| x as f32),
+    }
+    .map_err(PyValueError::new_err)?;
+    compute(py, || rips_dense(dist, options))
 }
 
-/// Ripser implementation for sparse distance matrices (COO format)
-///
-/// Parameters:
-/// - I: Row indices
-/// - J: Column indices
-/// - V: Values
-/// - N: Matrix size
-/// - maxdim: Maximum dimension for persistent homology
-/// - thresh: Distance threshold for Rips complex construction
-/// - coeff: Coefficient field (prime number)
-/// - do_cocycles: Whether to compute representative cocycles
-/// - verbose: Whether to show debug output
-/// - progress_bar: Whether to show progress bar
-/// - progress_callback: Optional Python callback function for progress reporting
-/// - progress_update_interval: Progress update interval in seconds (default 3.0)
+/// From the upper triangle row by row, as `scipy.spatial.distance.pdist` gives
+/// it.
 #[pyfunction]
-#[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (i, j, v, n, maxdim, thresh, coeff, do_cocycles, verbose = false, progress_bar = false, progress_callback = None, progress_update_interval = 3.0))]
-fn ripser_dm_sparse(
-    py: Python,
-    i: PyReadonlyArray1<i32>,
-    j: PyReadonlyArray1<i32>,
-    v: PyReadonlyArray1<f32>,
+#[pyo3(signature = (d, maxdim, thresh, coeff, do_cocycles, verbose = false, progress_callback = None, progress_update_interval = 3.0))]
+fn ripser_condensed<'py>(
+    py: Python<'py>,
+    d: PyReadonlyArray1<'py, f32>,
+    maxdim: i32,
+    thresh: f32,
+    coeff: i32,
+    do_cocycles: bool,
+    verbose: bool,
+    progress_callback: Option<Py<PyAny>>,
+    progress_update_interval: f64,
+) -> PyResult<Bound<'py, PyDict>> {
+    let options = options(
+        maxdim,
+        thresh,
+        coeff,
+        do_cocycles,
+        verbose,
+        progress_callback,
+        progress_update_interval,
+    )?;
+    let dist = DenseDistanceMatrix::from_condensed(d.as_slice()?).map_err(PyValueError::new_err)?;
+    compute(py, || rips_dense(dist, options))
+}
+
+/// From the entries (i, j, v) with i < j of a sparse matrix of n points; those
+/// on the diagonal are the births of the points.
+#[pyfunction]
+#[pyo3(signature = (i, j, v, n, maxdim, thresh, coeff, do_cocycles, verbose = false, progress_callback = None, progress_update_interval = 3.0))]
+fn ripser_sparse<'py>(
+    py: Python<'py>,
+    i: PyReadonlyArray1<'py, i32>,
+    j: PyReadonlyArray1<'py, i32>,
+    v: PyReadonlyArray1<'py, f32>,
     n: i32,
     maxdim: i32,
     thresh: f32,
     coeff: i32,
     do_cocycles: bool,
     verbose: bool,
-    progress_bar: bool,
     progress_callback: Option<Py<PyAny>>,
     progress_update_interval: f64,
-) -> PyResult<Py<PyAny>> {
-    let i_slice = i.as_slice()?;
-    let j_slice = j.as_slice()?;
-    let v_slice = v.as_slice()?;
-    let n_edges = i_slice.len() as i32;
-
-    // As in the dense path, NumPy readonly borrows do not exclude Python writers
-    // after detach: work on copies.
-    let rows = i_slice.to_vec();
-    let cols = j_slice.to_vec();
-    let values = v_slice.to_vec();
-    let attached = progress_bar || verbose || progress_callback.is_some();
-    let results = compute(py, attached, move || {
-        rips_dm_sparse_with_callback_and_interval(
-            &rows,
-            &cols,
-            &values,
-            n_edges,
-            n,
-            coeff,
-            maxdim,
-            thresh,
-            do_cocycles,
-            verbose,
-            progress_bar,
-            progress_callback,
-            progress_update_interval,
-        )
-    })
-    .map_err(PyValueError::new_err)?;
-
-    results_to_python_dict(py, results)
+) -> PyResult<Bound<'py, PyDict>> {
+    let options = options(
+        maxdim,
+        thresh,
+        coeff,
+        do_cocycles,
+        verbose,
+        progress_callback,
+        progress_update_interval,
+    )?;
+    let rows = i.as_slice()?.to_vec();
+    let cols = j.as_slice()?.to_vec();
+    let values = v.as_slice()?.to_vec();
+    compute(py, move || rips_sparse(&rows, &cols, &values, n, options))
 }
 
-/// Refuse the removed neuron-distance null rather than silently applying it to ASA.
-///
-/// The old private API treated neurons as points and bypassed the caller's
-/// timepoint selection, PCA and graph construction. It is intentionally not an
-/// alias for the new API: the old arguments cannot identify that pipeline.
-#[pyfunction]
-#[pyo3(signature = (*_args, **_kwargs))]
-fn shuffle_null_model(
-    _args: &Bound<'_, pyo3::types::PyTuple>,
-    _kwargs: Option<&Bound<'_, PyDict>>,
-) -> PyResult<()> {
-    Err(PyValueError::new_err(
-        "The private neuron-distance shuffle API has been removed: its null \
-         does not match ASA time-state persistence. Use \
-         canns_lib.ripser.shuffle_null_model(X, num_shuffles, metric=..., \
-         maxdim=..., thresh=..., coeff=...) for raw feature-column shifts and \
-         row-distance Ripser. Complete ASA shuffles must use the companion \
-         canns full-pipeline API instead. No pipeline= callback is accepted. \
-         See docs/shuffle.md for migration and compatible canns versions.",
-    ))
-}
-
-/// Register ripser functions to the provided Python module
-///
-/// This function is called from the main canns_lib module to register
-/// ripser-specific functionality under the _ripser_core submodule.
-pub fn register_functions(m: &Bound<'_, PyModule>) -> PyResult<()> {
+#[pymodule]
+fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     FIRST_PROCESS.get_or_init(std::process::id);
-    m.add_function(wrap_pyfunction!(asa::fuzzy_union, m)?)?;
-    m.add_function(wrap_pyfunction!(ripser_dm, m)?)?;
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add_function(wrap_pyfunction!(ripser_square, m)?)?;
-    m.add_function(wrap_pyfunction!(ripser_dm_sparse, m)?)?;
-    m.add_function(wrap_pyfunction!(shuffle_null_model, m)?)?;
+    m.add_function(wrap_pyfunction!(ripser_condensed, m)?)?;
+    m.add_function(wrap_pyfunction!(ripser_sparse, m)?)?;
     Ok(())
 }

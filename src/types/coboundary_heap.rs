@@ -1,35 +1,17 @@
+use crate::switches::{forced, number};
 use crate::types::{CoefficientT, DiameterEntryT, EntryT, IndexT, ValueT};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::utils::edge_ends;
 
-/// A binary max-heap whose `pop` uses the CLASSIC top-down sift-down with an
-/// early exit.
+/// The queue of the cofacets of a working column: a binary heap that yields
+/// the smallest diameter first and, among equal diameters, the largest index.
 ///
-/// WHY NOT `std::collections::BinaryHeap`. Its `pop` calls
-/// `sift_down_to_bottom`: it moves the hole all the way to the BOTTOM of the
-/// tree and then sifts the element back up. That is the bottom-up variant --
-/// fewer comparisons, but it ALWAYS touches the bottom of the tree, then
-/// walks back up. `std::priority_queue::pop` (what ripser++ uses) does the
-/// classic top-down sift and stops as soon as the element is in place, so it
-/// usually never reaches the cold part of the tree.
+/// `pop` moves the hole down only as far as the last entry has to go, where
+/// `std::collections::BinaryHeap` moves it to the bottom and back up: in a
+/// heap larger than the caches that is a miss on every level.
 ///
-/// The coboundary heap in the reduction reaches 9.3M (dim 2) and 11.5M (dim 1)
-/// entries -- 148 MB and 185 MB -- so the bottom of the tree is a guaranteed
-/// cache miss per level, and there are 23 levels. Measured on the ASA matrix
-/// (2026-10-20), the reduction's `get_pivot` phase -- which is dominated by
-/// pops -- was 1.69x slower than ripser++'s at dim 1 and 1.42x at dim 2, while
-/// the push phase was on par. That is the signature of a pop that walks the
-/// whole tree.
-///
-/// The comparison is the same ordering `DiameterEntryT`'s `Ord` implements:
-/// smaller diameter is "greater" (so the max-heap yields the smallest
-/// diameter first), and on a tie the larger index is "greater".
-///
-/// BUCKET MODE (2026-12-21). A few columns grow this heap to tens of
-/// millions of entries (63.5 million on a 1,600-point Euclidean matrix cut at
-/// its 40th percentile), and then every pop walks ~26 levels of a 1 GB array:
-/// measured there, popping cost 110-169 ns per pushed entry and was 69-74% of
-/// the dim-2 reduction. So once a column's heap reaches `SPILL_AT` entries it
-/// is split by diameter:
+/// BUCKETS. A few columns grow this heap to tens of millions of entries, and
+/// then every pop walks some 26 levels of a gigabyte. So once a column's heap
+/// reaches `SPILL_AT` entries it is split by diameter:
 ///
 ///   * `data` stays an exact binary heap, but only of the entries whose
 ///     diameter falls in the current bucket (or before it);
@@ -38,35 +20,27 @@ use std::sync::atomic::{AtomicU64, Ordering};
 ///   * when `data` runs empty the next non-empty bucket is moved into it and
 ///     heapified.
 ///
-/// The pop SEQUENCE is the one the plain heap yields. The bucket number is a
+/// The order of the pops is the one of the plain heap. The bucket number is a
 /// non-decreasing function of the diameter, so an entry in a later bucket has
 /// a strictly larger diameter than every entry of an earlier one, and the
 /// order inside a bucket is kept by the same binary heap as before. Pushes
-/// that land before the current bucket (the reduction makes them: the
-/// cofacets of an added column are pushed one by one and cancel among
-/// themselves) go into `data`, where they surface first, as they did.
+/// that land before the current bucket (the cofacets of an added column are
+/// pushed one by one and cancel among themselves) go into `data`, where they
+/// surface first.
 ///
-/// DIAMETER TABLE (2026-12-21). With the buckets in place, three quarters of
-/// the entries pushed by a long column still went straight onto the heap:
-/// they have exactly the diameter of the entry being cancelled. Every cofacet
-/// of that diameter built on a simplex that contains the edge e = (u, v)
-/// realising it is {u, v} plus one free vertex (a triangle) or two (a
-/// tetrahedron), and among simplices that share {u, v} the order of the
-/// simplex index is the order of the free vertex, or of the pair index
-/// C(max, 2) + min of the two free vertices (the combinatorial number system
-/// compares the largest vertex in which two simplices differ). So those
-/// entries are kept in a table addressed by that key (`Table`): a push adds a
-/// coefficient to a slot, equal simplices cancel on arrival, and the next
-/// entry is the highest non-empty slot. `pop` returns whichever of the heap's
-/// top and the table's top comes first, so the pop sequence is still that of
-/// one plain heap with equal simplices merged, which is what `pop_pivot`
-/// makes of it anyway. Nothing depends on the edge length being unique: an
-/// entry of the same diameter that does not contain e simply stays on the
-/// heap. `EDGEWISE_DIAMETER_TABLE=0` switches the table off.
-///
-/// Columns below `SPILL_AT` never leave the plain heap. `EDGEWISE_BUCKET_QUEUE=0`
-/// switches the mode off; `EDGEWISE_BUCKET_AT=<entries>` moves the
-/// threshold (for experiments).
+/// DIAMETER TABLE. Most of what a long column still pushes on the heap has
+/// exactly the diameter of the entry being cancelled. Every cofacet of that
+/// diameter built on a simplex that contains the edge e = (u, v) realising it
+/// is {u, v} plus one free vertex (a triangle) or two (a tetrahedron), and
+/// among simplices that share {u, v} the order of the simplex index is the
+/// order of the free vertex, or of the pair index C(max, 2) + min of the two
+/// free vertices. So those entries are kept in a table addressed by that key
+/// (`Table`): a push adds a coefficient to a slot, equal simplices cancel on
+/// arrival, and the next entry is the highest slot in use. `pop` returns
+/// whichever of the heap's top and the table's top comes first, so the order
+/// is still that of one plain heap with equal simplices merged. Nothing
+/// depends on the edge length being unique: an entry of the same diameter
+/// that does not contain e stays on the heap.
 #[derive(Debug, Clone)]
 pub struct CoboundaryHeap {
     data: Vec<DiameterEntryT>,
@@ -95,83 +69,34 @@ impl Default for CoboundaryHeap {
 /// Heap size, in entries, at which a column's heap is split: 2^18 entries are
 /// 4 MB, about where the heap stops fitting the per-core cache.
 const SPILL_AT: usize = 1 << 18;
-/// Buckets per split. 12 bytes of bookkeeping each (98 KB in all).
-///
-/// Every non-empty bucket ends in a partly filled chunk, so buckets times
-/// chunk size is memory that holds nothing: with 32,768 buckets of 772-byte
-/// chunks a 1.9-million-entry heap peaked 15 MB ABOVE the plain heap
-/// (197 against 182 MB for the process), with 4,096 buckets 5 MB below it.
-/// The time is flat from 8,192 to 524,288 buckets (within 2% on three
-/// matrices), so the count is set by memory: at most 8,192 * 388 bytes =
-/// 3.2 MB can sit in partly filled chunks.
+/// Buckets per split. 12 bytes of bookkeeping each (98 KB in all). Every
+/// non-empty bucket ends in a partly filled chunk, so more of them would only
+/// cost memory: as it is, at most 8,192 * 388 bytes = 3.2 MB hold nothing.
 const BUCKETS: usize = 1 << 13;
 /// Entries per chunk of bucket storage: 4 + 32 * 12 = 388 bytes.
 const CHUNK: usize = 32;
 const NONE: u32 = u32::MAX;
 
-/// Splits, refills and refilled entries since `reset_bucket_stats` (one add
-/// per split or per refilled bucket, none per push).
-static SPILLS: AtomicU64 = AtomicU64::new(0);
-static REFILLS: AtomicU64 = AtomicU64::new(0);
-static REFILLED: AtomicU64 = AtomicU64::new(0);
-
-pub fn reset_bucket_stats() {
-    TABLE_BINDS.store(0, Ordering::Relaxed);
-    TABLE_POPS.store(0, Ordering::Relaxed);
-    SPILLS.store(0, Ordering::Relaxed);
-    REFILLS.store(0, Ordering::Relaxed);
-    REFILLED.store(0, Ordering::Relaxed);
-}
-
-/// (splits, refilled buckets, entries moved back into the heap).
-pub fn bucket_stats() -> (u64, u64, u64) {
-    (
-        SPILLS.load(Ordering::Relaxed),
-        REFILLS.load(Ordering::Relaxed),
-        REFILLED.load(Ordering::Relaxed),
-    )
-}
-
-/// The split threshold in force: `usize::MAX` when switched off.
-pub fn spill_threshold() -> usize {
-    if crate::engine::reduction::env_forced("EDGEWISE_BUCKET_QUEUE") == Some(false) {
+/// The heap size at which a column is split: `usize::MAX` when switched off.
+fn spill_threshold() -> usize {
+    if forced("EDGEWISE_BUCKET_QUEUE") == Some(false) {
         return usize::MAX;
     }
-    std::env::var("EDGEWISE_BUCKET_AT")
-        .ok()
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .map_or(SPILL_AT, |n| n.max(2))
+    number("EDGEWISE_BUCKET_AT").map_or(SPILL_AT, |n| n.max(2))
 }
 
-/// Buckets per split: `BUCKETS`, or `EDGEWISE_BUCKETS=<count>` (for
-/// experiments).
 fn bucket_count() -> usize {
-    std::env::var("EDGEWISE_BUCKETS")
-        .ok()
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .unwrap_or(BUCKETS)
+    number("EDGEWISE_BUCKETS").unwrap_or(BUCKETS)
 }
 
-/// On unless `EDGEWISE_DIAMETER_TABLE=0`.
 fn table_requested() -> bool {
-    crate::engine::reduction::env_forced("EDGEWISE_DIAMETER_TABLE").unwrap_or(true)
+    forced("EDGEWISE_DIAMETER_TABLE").unwrap_or(true)
 }
 
 /// Largest table, in slots of one byte: C(n, 2) for n = 5,793.
 const TABLE_MAX: usize = 1 << 24;
 /// Not the bit pattern of any diameter (a NaN).
 const NO_BITS: u32 = u32::MAX;
-
-static TABLE_BINDS: AtomicU64 = AtomicU64::new(0);
-static TABLE_POPS: AtomicU64 = AtomicU64::new(0);
-
-/// (times the table was bound to a diameter, entries popped from it).
-pub fn table_stats() -> (u64, u64) {
-    (
-        TABLE_BINDS.load(Ordering::Relaxed),
-        TABLE_POPS.load(Ordering::Relaxed),
-    )
-}
 
 #[inline(always)]
 fn choose2(x: usize) -> IndexT {
@@ -339,14 +264,8 @@ impl Table {
     fn entry(&self, key: usize) -> DiameterEntryT {
         let index = if self.pair {
             // key = C(p, 2) + q with p > q
-            let mut p = ((1.0 + (1.0 + 8.0 * key as f64).sqrt()) / 2.0) as usize;
-            while choose2(p) as usize > key {
-                p -= 1;
-            }
-            while choose2(p + 1) as usize <= key {
-                p += 1;
-            }
-            let mut four = [self.u, self.v, p, key - choose2(p) as usize];
+            let (p, q) = edge_ends(key as IndexT);
+            let mut four = [self.u, self.v, p, q];
             four.sort_unstable_by(|a, b| b.cmp(a));
             simplex_index(&four)
         } else {
@@ -748,7 +667,6 @@ impl CoboundaryHeap {
         table.modulus = modulus as u32;
         table.hi = 0;
         table.cached = None;
-        TABLE_BINDS.fetch_add(1, Ordering::Relaxed);
         true
     }
 
@@ -856,7 +774,6 @@ impl CoboundaryHeap {
         self.heapify();
         self.spilled = true;
         self.limit = 0;
-        SPILLS.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Bucket mode, heap empty: moves the next non-empty bucket into the
@@ -892,8 +809,6 @@ impl CoboundaryHeap {
         far.buckets[b] = EMPTY;
         far.occupied[b / 64] &= !(1u64 << (b % 64));
         self.heapify();
-        REFILLS.fetch_add(1, Ordering::Relaxed);
-        REFILLED.fetch_add(moved as u64, Ordering::Relaxed);
         true
     }
 
@@ -961,7 +876,6 @@ impl CoboundaryHeap {
                 Some(top) if !Self::above(&entry, top) => {}
                 _ => {
                     self.table.take(key);
-                    TABLE_POPS.fetch_add(1, Ordering::Relaxed);
                     return Some(entry);
                 }
             }
@@ -1005,58 +919,6 @@ impl CoboundaryHeap {
         Some(item)
     }
 }
-
-/// The calls the reduction makes on `CoboundaryHeap` beyond a heap's own, for
-/// the `binary-heap` build, whose working column is `std`'s heap: it is never
-/// split and has no table.
-#[cfg(feature = "binary-heap")]
-pub trait QueueExt {
-    fn is_plain(&self) -> bool;
-    fn push_plain(&mut self, item: DiameterEntryT);
-    fn after_plain_pushes(&mut self);
-    fn pop_plain(&mut self) -> Option<DiameterEntryT>;
-    fn note_pivot(&mut self, diameter: ValueT);
-    fn table_key<F: Fn(usize, usize) -> ValueT>(
-        &mut self,
-        diameter: ValueT,
-        vertices: &[IndexT],
-        distance: F,
-        n: usize,
-        modulus: CoefficientT,
-    ) -> Option<TableKey>;
-    fn table_add(&mut self, key: usize, coefficient: CoefficientT);
-}
-
-#[cfg(feature = "binary-heap")]
-impl QueueExt for std::collections::BinaryHeap<DiameterEntryT> {
-    fn is_plain(&self) -> bool {
-        true
-    }
-    fn push_plain(&mut self, item: DiameterEntryT) {
-        self.push(item);
-    }
-    fn after_plain_pushes(&mut self) {}
-    fn pop_plain(&mut self) -> Option<DiameterEntryT> {
-        self.pop()
-    }
-    fn note_pivot(&mut self, _diameter: ValueT) {}
-    fn table_key<F: Fn(usize, usize) -> ValueT>(
-        &mut self,
-        _diameter: ValueT,
-        _vertices: &[IndexT],
-        _distance: F,
-        _n: usize,
-        _modulus: CoefficientT,
-    ) -> Option<TableKey> {
-        None
-    }
-    fn table_add(&mut self, _key: usize, _coefficient: CoefficientT) {}
-}
-
-// Keep the unused-import linter quiet about the types that only appear in the
-// doc comments above.
-#[allow(dead_code)]
-type _Unused = (CoefficientT, IndexT, ValueT);
 
 #[cfg(test)]
 mod tests {

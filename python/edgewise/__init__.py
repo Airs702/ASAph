@@ -1,114 +1,28 @@
-# Copyright 2025 Sichao He
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He), changed.
+# Licensed under the Apache License, Version 2.0: see LICENSE and NOTICE.
+"""Persistent cohomology of Vietoris-Rips filtrations.
 
-"""
-canns-lib ripser module: Rust implementation of Ripser for topological data analysis
-
-This module provides a high-performance Rust implementation of the Ripser algorithm
-for computing Vietoris-Rips persistence barcodes, optimized for use with the CANNS library.
-
-The API is designed to be a drop-in replacement for the original ripser.py package.
+`ripser` takes the arguments of the function of that name in ripser.py and
+returns a dictionary of the same form, so it can be used in its place.
 """
 
 import os
+import sys
+import warnings
+from numbers import Real
 
 import numpy as np
 from scipy import sparse
 
-
-def _pairwise_distances(*args, **kwargs):
-    """sklearn's `pairwise_distances`, imported lazily.
-
-    WHY LAZY. `from sklearn.metrics.pairwise import pairwise_distances`
-    costs **0.96 s** (measured with `-X importtime`: the chain is
-    sklearn -> sklearn.base -> sklearn.utils -> scipy.stats), and it is
-    needed ONLY when the caller passes points rather than a distance
-    matrix -- the `distance_matrix=False` branch below. Importing it at
-    module scope made every `import canns_lib` pay 0.96 s for a function
-    most callers never reach.
-
-    Kept in a helper rather than as a bare `import` inside the branch so
-    the cost is paid once per process and the reason stays next to the
-    code that needs it.
-    """
-    from sklearn.metrics.pairwise import pairwise_distances
-
-    return pairwise_distances(*args, **kwargs)
-
 try:
-    from tqdm import tqdm
-    HAS_TQDM = True
-except ImportError:
-    HAS_TQDM = False
+    from . import _core
+except ImportError as error:
+    raise ImportError(
+        "the compiled part of edgewise is missing: build it with 'maturin develop --release'"
+    ) from error
 
-try:
-    from canns_lib._ripser_core import fuzzy_union, ripser_dm_sparse, ripser_square
-except ImportError:
-    # Fallback if the Rust extension is not available
-    raise ImportError("canns-lib ripser module not found. Please build with 'maturin develop'")
-
-
-class ProgressCallback:
-    """Progress callback handler for Rust computations."""
-    
-    def __init__(self, use_progress_bar=True):
-        self.use_progress_bar = use_progress_bar and HAS_TQDM
-        self.pbar = None
-        self.current_dimension = None
-        
-    def __call__(self, current, total, message):
-        """Called by Rust code to report progress."""
-        try:
-            if not self.use_progress_bar:
-                return
-                
-            # Check if we're starting a new dimension
-            if current == 0 and self.pbar is None:
-                # Starting new computation
-                self.pbar = tqdm(total=total, desc=message, unit="columns")
-            elif self.pbar is not None and self.pbar.total != total:
-                # Different total means new dimension - close old and start new
-                self.pbar.close()
-                self.pbar = tqdm(total=total, desc=message, unit="columns")
-            
-            if self.pbar is not None:
-                # Update progress
-                self.pbar.n = current
-                self.pbar.set_description(message)
-                self.pbar.refresh()
-                
-                # Close when completed
-                if current >= total:
-                    self.pbar.close()
-                    self.pbar = None
-        except Exception:
-            # Silently handle any progress bar errors to avoid breaking computation
-            pass
-    
-    def close(self):
-        """Clean up progress bar if needed."""
-        if self.pbar is not None:
-            self.pbar.close()
-            self.pbar = None
-
-
-# Fraction of off-diagonal pairs that must be missing before the filtration is
-# capped automatically. Low on purpose: capping a genuinely dense matrix would
-# change its barcode, and 5% missing is already ~5% of the simplexes that never
-# needed to exist. Every regression fixture and every point-cloud input has 0%
-# missing, so this is inert for them.
-AUTO_SPARSE_MISSING = 0.05
+__all__ = ["ripser"]
+__version__ = _core.__version__
 
 
 def ripser(
@@ -124,277 +38,194 @@ def ripser(
     progress_bar=False,
     progress_update_interval=3.0,
     *,
-    metric_p: float = 2.0,
+    metric_p=2.0,
 ):
-    """Compute persistence diagrams for X.
-
-    This function provides a drop-in replacement for the original ripser.py.
-    Currently supports a subset of the full functionality.
+    """Bars, and on request cocycles, of the Vietoris-Rips filtration of X.
 
     Parameters
     ----------
-    X : ndarray (n_samples, n_features)
-        A numpy array of either data or distance matrix. Can also be sparse.
-        Distances must be nonnegative; a negative one raises ValueError unless
-        it is a rounding error of zero, which is read as zero.
-        Only the entries above the diagonal of a distance matrix are read.
-
-    maxdim: int, optional, default 1
-        Maximum homology dimension computed.
-
-    thresh: float, default infinity
-        Maximum distances considered when constructing filtration.
-
-    coeff: int prime, default 2
-        Compute homology with coefficients in the prime field Z/pZ for p=coeff,
-        2 <= p <= 251.
-
-    distance_matrix: bool, optional, default False
-        When True the input matrix X will be considered a distance matrix.
-
-    do_cocycles: bool, optional, default False
-        Computed cocycles will be available in the `cocycles` value.
-
-    metric: string or callable, optional, default "euclidean"
-        Use this metric to compute distances between rows of X.
-
-    metric_p: float, keyword-only, default 2.0
-        Finite Minkowski exponent >= 1. Used only when metric="minkowski";
-        otherwise must remain 2. Minkowski p=2 uses the Euclidean path exactly.
-
-    n_perm: int, optional, default None
-        Currently not implemented - will be ignored.
-
-    verbose: bool, optional, default False
-        Whether to print out information along the way.
-
-    progress_bar: bool, optional, default False
-        Whether to show a progress bar during computation.
+    X : array (n_samples, n_features), or a distance matrix, dense or sparse
+        Of a distance matrix only the entries above the diagonal are read. A
+        pair that a sparse matrix does not list is never joined, and neither
+        is one at distance infinity. Distances must be nonnegative; a negative
+        one is refused unless it is a rounding error of zero. They are
+        compared as float32.
+    maxdim : int
+        The highest dimension wanted.
+    thresh : float
+        Longer edges are left out. A bar that is still open there has death
+        infinity.
+    coeff : int
+        Coefficients are taken modulo this prime, at most 251.
+    distance_matrix : bool
+        X is a distance matrix, not points.
+    do_cocycles : bool
+        Give a representative cocycle for every bar from dimension 1 on.
+    metric : str or callable
+        How to measure points; see `sklearn.metrics.pairwise_distances`.
+    n_perm : int
+        Not implemented: ignored with a warning.
+    verbose : bool
+        Say on stderr what is being done.
+    progress_bar : bool
+        Show a progress bar, if tqdm is installed.
+    progress_update_interval : float
+        Seconds between two updates of the bar.
+    metric_p : float
+        The exponent for metric="minkowski", at least 1.
 
     Returns
     -------
     dict
-        The result of the computation with keys:
-        - 'dgms': list of persistence diagrams
-        - 'cocycles': list of representative cocycles  
-        - 'num_edges': number of edges added
-        - 'dperm2all': distance matrix used
-        - 'idx_perm': point indices (all points for now)
-        - 'r_cover': covering radius (0 for now)
+        dgms : for every dimension an array of rows (birth, death)
+        cocycles : for every dimension a list of arrays, one per bar, with a
+            row (vertices of a simplex, coefficient) per simplex
+        num_edges : the number of edges up to the threshold
+        dperm2all : the distance matrix
+        idx_perm, r_cover : all points, and 0, as without `n_perm` in ripser.py
     """
-    
-    # Keep Minkowski p=2 on the identical Euclidean path, including float32
-    # rounding. sklearn's generic Minkowski implementation otherwise uses f64.
-    from numbers import Real
-    if isinstance(metric_p, (bool, np.bool_)) or not isinstance(metric_p, Real):
-        raise TypeError("metric_p must be a real number")
-    if not np.isfinite(metric_p) or metric_p < 1:
-        raise ValueError("metric_p must be finite and >= 1")
-    if metric != "minkowski" and metric_p != 2:
-        raise ValueError("metric_p is only used with metric='minkowski'")
-    metric_options = {"p": float(metric_p)} if metric == "minkowski" else {}
-    if metric == "minkowski" and metric_p == 2:
-        metric, metric_options = "euclidean", {}
-
-    # Basic input validation
+    metric, metric_options = _metric(metric, metric_p)
     if not isinstance(X, np.ndarray) and not sparse.issparse(X):
         X = np.array(X)
-        
-    if distance_matrix:
-        if not (X.shape[0] == X.shape[1]):
-            raise ValueError("Distance matrix is not square")
-    
     if n_perm is not None:
-        import warnings
-        warnings.warn("n_perm parameter is not yet implemented, ignoring")
-    
-    # Convert to distance matrix if needed
-    if distance_matrix:
+        warnings.warn("n_perm is not implemented and is ignored")
+
+    if not distance_matrix:
+        dm = _pairwise_distances(X, metric=metric, **metric_options)
+    elif X.shape[0] == X.shape[1]:
         dm = X
     else:
-        dm = _pairwise_distances(X, metric=metric, **metric_options)
-    
-    n_points = dm.shape[0]
+        raise ValueError("Distance matrix is not square")
+    n = dm.shape[0]
+    if thresh == np.inf and not sparse.issparse(dm):
+        thresh = _leave_out_missing_pairs(dm, verbose)
 
-    # ---------------------------------------------------------------------
-    # Auto-sparse: cap a mostly-missing distance matrix at its largest
-    # finite distance when no explicit threshold was given.
-    #
-    # WHY. A `+inf` pair is not a distance, it is the absence of one: those
-    # points are unreachable at ANY radius. But the cofacet filter is
-    # `diameter <= threshold`, and with `threshold = inf` the comparison
-    # `inf <= inf` is TRUE, so every missing pair DOES enter simplices and
-    # costs real time.
-    #
-    # MEASURED on the ASA matrix (1200^2, 30.0% of off-diagonal pairs are
-    # +inf, from -log(0)):
-    #     thresh=inf            42.46 s   bars=[1195, 481, 58]
-    #     thresh=2*t_max+1      17.34 s   bars=[1195, 481, 58]   2.45x
-    # with every dimension's bar count and birth/death sums identical.
-    # The same effect is what ripser++'s `--sparse` does NOT do: svd2.log
-    # measured `ripser++ --sparse` at 27.34 s against 11.28 s for the same
-    # binary reading the matrix with the missing edges left absent.
-    #
-    # SAFETY. Two conditions keep this from touching a normal caller:
-    #   * only when the caller left `thresh` at infinity, so an explicit
-    #     threshold is never overridden;
-    #   * only when at least AUTO_SPARSE_MISSING of the off-diagonal pairs
-    #     are missing, so a dense matrix (every regression fixture, every
-    #     point-cloud input) is bit-for-bit unaffected.
-    # `+inf` entries still reach the barcode as infinite persistence pairs,
-    # which is why the result is identical rather than merely close.
-    #
-    # KILL SWITCH: `CANNS_RIPSER_NO_AUTO_SPARSE=1` restores the old behaviour.
-    # It exists because without it there is no way to A/B the change without a
-    # rebuild -- and the first attempt at that A/B was invalid precisely
-    # because the control arm passed `thresh=inf`, which is the one thing that
-    # triggers the switch.
-    # ---------------------------------------------------------------------
-    if (
-        np.isinf(thresh)
-        and not sparse.issparse(dm)
-        and dm.size > n_points
-        and os.environ.get("CANNS_RIPSER_NO_AUTO_SPARSE", "") not in ("1", "true", "True", "yes")
-    ):
-        with np.errstate(invalid="ignore"):
-            # One bool copy of the matrix, fixed up in place. The first version
-            # built an n x n eye mask AND took two `dm[mask]` copies, which for
-            # a caller already holding an n x n float matrix is three extra
-            # allocations of the same order as the input.
-            finite = np.isfinite(dm)
-            np.fill_diagonal(finite, False)
-            finite_pairs = int(finite.sum())
-            if finite_pairs:
-                missing = 1.0 - finite_pairs / (n_points * (n_points - 1))
-            if finite_pairs and missing >= AUTO_SPARSE_MISSING:
-                thresh = float(dm[finite].max()) * 2.0 + 1.0
-                if verbose:
-                    print(
-                        f"[canns_lib.ripser] {missing:.1%} of off-diagonal pairs are "
-                        f"missing; capping the filtration at {thresh:.7g} so they "
-                        f"cannot form simplices"
-                    )
-    
-    # Handle sparse matrices
-    if sparse.issparse(dm):
-        if sparse.isspmatrix_coo(dm):
-            row, col, data = dm.row, dm.col, dm.data
-            lex_sort_idx = np.lexsort((col, row))
-            row, col, data = row[lex_sort_idx], col[lex_sort_idx], data[lex_sort_idx]
+    progress = _ProgressBar() if progress_bar else None
+    options = (
+        maxdim,
+        thresh,
+        coeff,
+        do_cocycles,
+        verbose,
+        progress,
+        progress_update_interval,
+    )
+    try:
+        if sparse.issparse(dm):
+            result = _core.ripser_sparse(*_entries(dm), n, *options)
         else:
-            coo = dm.tocoo()
-            row, col, data = coo.row, coo.col, coo.data
-
-        below = row > col
-        if below.any():
-            pair = lambda i, j: i.astype(np.int64) * n_points + j
-            lost = np.isin(pair(col[below], row[below]), pair(row[~below], col[~below]), invert=True)
-            if lost.any():
-                import warnings
-                warnings.warn(
-                    f"{int(lost.sum())} pairs are given only below the diagonal of the sparse "
-                    "matrix and are ignored; give every pair above it (row < col)"
-                )
-
-        # Create progress callback if needed (Rust will handle routing)
-        progress_callback = None
-        if progress_bar:
-            progress_callback = ProgressCallback(progress_bar)
-        
-        try:
-            # Rust handles intelligent routing based on progress_bar/verbose flags
-            result = ripser_dm_sparse(
-                row.astype(np.int32),
-                col.astype(np.int32),
-                data.astype(np.float32),
-                n_points,
-                maxdim,
-                thresh,
-                coeff,
-                do_cocycles,
-                verbose,
-                progress_bar,
-                progress_callback,
-                progress_update_interval,
-            )
-        finally:
-            # Clean up progress bar if needed
-            if progress_callback:
-                progress_callback.close()
-    else:
-        # Dense matrix - the Rust backend reads the upper triangle straight from
-        # it. Only a dtype other than native float32/float64 needs a copy.
-        square = np.require(
-            dm,
-            dtype=np.float64 if dm.dtype == np.float64 else np.float32,
-            requirements=["A"],
-        )
-        
-        # Create progress callback if needed (Rust will handle routing)
-        progress_callback = None
-        if progress_bar:
-            progress_callback = ProgressCallback(progress_bar)
-        
-        try:
-            # Rust handles intelligent routing based on progress_bar/verbose flags
-            result = ripser_square(
-                square,
-                maxdim,
-                thresh,
-                coeff,
-                do_cocycles,
-                verbose,
-                progress_bar,
-                progress_callback,
-                progress_update_interval,
-            )
-        finally:
-            # Clean up progress bar if needed
-            if progress_callback:
-                progress_callback.close()
-    
-    # Convert result to match original ripser.py format
-    dgms = result["births_and_deaths_by_dim"]
-    for dim in range(len(dgms)):
-        N = int(len(dgms[dim]) / 2)
-        dgms[dim] = np.reshape(np.array(dgms[dim]), [N, 2])
-    
-    # Process cocycles using flat format for C++ compatibility
-    cocycles = []
-    for dim in range(len(result["flat_cocycles_by_dim"])):
-        cocycles.append([])
-        for j in range(len(result["flat_cocycles_by_dim"][dim])):
-            flat_cocycle = np.asarray(result["flat_cocycles_by_dim"][dim][j])
-            
-            if len(flat_cocycle) > 0:
-                # Reshape flat cocycle to match original ripser format
-                # For dimension d, each simplex has (d+1) vertices + 1 coefficient
-                vertices_per_simplex = dim + 1
-                entries_per_simplex = vertices_per_simplex + 1
-                
-                if len(flat_cocycle) % entries_per_simplex == 0:
-                    num_simplices = len(flat_cocycle) // entries_per_simplex
-                    reshaped = flat_cocycle.reshape((num_simplices, entries_per_simplex))
-                    cocycles[dim].append(reshaped)
-                else:
-                    # Fallback: keep as 1D array if reshape fails
-                    cocycles[dim].append(flat_cocycle)
-            else:
-                cocycles[dim].append(flat_cocycle)
-    
-    ret = {
-        "dgms": dgms,
-        "cocycles": cocycles,
-        "num_edges": result["num_edges"],
+            # float64 is read as it is, anything else goes through float32
+            dtype = np.float64 if dm.dtype == np.float64 else np.float32
+            result = _core.ripser_square(np.require(dm, dtype, "A"), *options)
+    finally:
+        if progress is not None:
+            progress.close()
+    return {
+        **result,
         "dperm2all": dm,
-        "idx_perm": np.arange(n_points),
+        "idx_perm": np.arange(n),
         "r_cover": 0.0,
     }
-    
-    return ret
 
 
-# Generic feature shuffle; complete ASA orchestration lives in canns.
-from .shuffle import InconsistentDimensionsError, ShuffleError, generate_offsets, shuffle_null_model
+def _metric(metric, p):
+    """The metric and its options for sklearn."""
+    if isinstance(p, (bool, np.bool_)) or not isinstance(p, Real):
+        raise TypeError("metric_p must be a real number")
+    if not np.isfinite(p) or p < 1:
+        raise ValueError("metric_p must be finite and >= 1")
+    if metric != "minkowski":
+        if p != 2:
+            raise ValueError("metric_p is only used with metric='minkowski'")
+        return metric, {}
+    # sklearn computes the two in different precisions
+    return ("euclidean", {}) if p == 2 else (metric, {"p": float(p)})
 
-__all__ = ["ripser", "fuzzy_union", "InconsistentDimensionsError", "ShuffleError", "generate_offsets", "shuffle_null_model"]
+
+def _pairwise_distances(*args, **kwargs):
+    # imported here because it takes a second, and distance matrices do not
+    # need it
+    from sklearn.metrics.pairwise import pairwise_distances
+
+    return pairwise_distances(*args, **kwargs)
+
+
+# A matrix with a smaller share of missing pairs is taken as it is.
+_MISSING = 0.05
+
+
+def _leave_out_missing_pairs(dm, verbose):
+    """A finite threshold for a matrix in which many pairs are at distance
+    infinity, an infinite one for others.
+
+    With an infinite threshold such pairs enter the filtration, at its very
+    end, and every simplex on them does too. A bar that ends there has death
+    infinity, as it has without them: the bars are the same.
+    """
+    n = dm.shape[0]
+    switch = os.environ.get("EDGEWISE_NO_AUTO_SPARSE", "")
+    if n < 2 or switch in ("1", "true", "True", "yes"):
+        return np.inf
+    finite = np.isfinite(dm)
+    np.fill_diagonal(finite, False)
+    pairs = int(finite.sum())
+    missing = 1.0 - pairs / (n * (n - 1))
+    if not pairs or missing < _MISSING:
+        return np.inf
+    thresh = float(dm[finite].max()) * 2.0 + 1.0
+    if verbose:
+        print(
+            f"edgewise: {missing:.1%} of the pairs are missing and are left out "
+            f"by the threshold {thresh:.7g}",
+            file=sys.stderr,
+        )
+    return thresh
+
+
+def _entries(dm):
+    """Rows, columns and values of a sparse matrix."""
+    coo = dm.tocoo()
+    row, col = coo.row, coo.col
+    below = row > col
+    if below.any():
+        n = dm.shape[0]
+        above = row[~below].astype(np.int64) * n + col[~below]
+        mirrored = col[below].astype(np.int64) * n + row[below]
+        lost = int(np.isin(mirrored, above, invert=True).sum())
+        if lost:
+            warnings.warn(
+                f"{lost} pairs are given only below the diagonal of the sparse matrix "
+                "and are ignored; give every pair above it (row < col)"
+            )
+    return row.astype(np.int32), col.astype(np.int32), coo.data.astype(np.float32)
+
+
+class _ProgressBar:
+    """Shows with tqdm, where it is installed, what the engine reports."""
+
+    def __init__(self):
+        self.bar = None
+        try:
+            from tqdm import tqdm
+        except ImportError:
+            tqdm = None
+        self.tqdm = tqdm
+
+    def __call__(self, done, total, what):
+        if self.tqdm is None:
+            return
+        if self.bar is not None and self.bar.total != total:
+            self.close()
+        if self.bar is None:
+            if done > 0:
+                return
+            self.bar = self.tqdm(total=total, unit="step")
+        self.bar.n = done
+        self.bar.set_description(what)
+        if done >= total:
+            self.close()
+
+    def close(self):
+        if self.bar is not None:
+            self.bar.close()
+            self.bar = None

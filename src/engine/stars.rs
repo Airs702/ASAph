@@ -42,9 +42,13 @@
 use super::one_pass::{
     applies, ClassEdge, Code, Event, Labels, Outcome, Pairs, Rows, Walk, MAX_LISTED, SMALL_CLASS,
 };
-use super::reduction::{env_forced, MatrixReducer};
-use crate::matrix::traits::*;
-use crate::types::*;
+use super::reduction::MatrixReducer;
+use super::Progress;
+use crate::matrix::DistanceMatrix;
+use crate::switches;
+use crate::types::{IndexT, ShortEdge, ValueT};
+use crate::utils::UnionFind;
+use std::time::{Duration, Instant};
 
 /// Points of a triangle, smallest first.
 type Tri = [u16; 3];
@@ -1760,7 +1764,7 @@ impl Walk<'_> {
     ) -> Option<()> {
         let edges = self.edges;
         let mut parts = n;
-        let mut sets = crate::utils::UnionFind::new(n as IndexT);
+        let mut sets = UnionFind::new(n as IndexT);
         let mut class: Vec<ClassEdge> = Vec::new();
         let mut kinds: Vec<Link> = Vec::new();
         let mut events = Vec::new();
@@ -2043,30 +2047,27 @@ impl Walk<'_> {
     }
 }
 
-impl<M> MatrixReducer<M>
-where
-    M: DistanceMatrix + VertexBirth + EdgeProvider + HasCofacets + Sync,
-{
-    /// H1, and H2 unless `first_only`. `forced`: also where many edges have
-    /// equal lengths. `slow`: every star that is not passed over is listed.
+impl<M: DistanceMatrix> MatrixReducer<'_, M> {
+    /// H1, and H2 unless `first_only`. `crowded_too`: also where many edges
+    /// have equal lengths. `slow`: every star that is not passed over is listed.
     fn by_links(
         &self,
         first_only: bool,
         cocycles: bool,
-        forced: bool,
+        crowded_too: bool,
         slow: bool,
         mut tell: Option<&mut dyn FnMut(usize)>,
     ) -> Option<(Outcome, Stars)> {
         let edges = self.sorted_edges.as_deref()?;
         let n = self.n as usize;
         let equal = applies(edges, n, self.modulus)?;
-        let crowded = !first_only && !forced && equal > CROWDED * edges.len();
+        let crowded = !first_only && !crowded_too && equal > CROWDED * edges.len();
         if self.ratio < 1.0 || crowded {
             return None;
         }
         // a third of what the columns would cost, or half a second
         let most = (edges.len() as u64 * n as u64 / 32).max(1 << 22);
-        let most = if forced { u64::MAX } else { most };
+        let most = if crowded_too { u64::MAX } else { most };
         let words = width(n);
         let mut walk = self.walk(edges, &[], false, cocycles, words, false);
         if !first_only {
@@ -2101,41 +2102,38 @@ where
         births_and_deaths: &mut [Vec<ValueT>],
         cocycles: &mut [Vec<Vec<i32>>],
         do_cocycles: bool,
-        progress_callback: &Option<pyo3::Py<pyo3::PyAny>>,
-        progress_update_interval: std::time::Duration,
+        progress: Option<&Progress>,
+        progress_interval: Duration,
     ) -> bool {
         let first_only = top == 1;
-        let asked = env_forced("EDGEWISE_ONE_PASS_H2").filter(|_| !first_only);
-        if asked == Some(false) || env_forced("EDGEWISE_ONE_PASS_H1") == Some(false) {
+        let asked = switches::forced("EDGEWISE_ONE_PASS_H2").filter(|_| !first_only);
+        if asked == Some(false) || switches::forced("EDGEWISE_ONE_PASS_H1") == Some(false) {
             return false;
         }
-        let slow = !first_only && env_forced("EDGEWISE_STARS_SLOW").unwrap_or(false);
-        let forced = slow || asked == Some(true);
+        let slow = !first_only && switches::forced("EDGEWISE_STARS_SLOW").unwrap_or(false);
         let what = if first_only { "H1" } else { "H1 and H2" };
         let total = self.sorted_edges.as_ref().map_or(0, |e| e.len());
         let report = |done: usize, message: String| {
-            if let Some(callback) = progress_callback {
-                pyo3::Python::attach(|py| {
-                    let _ = callback.call1(py, (done, total, message));
-                });
+            if let Some(progress) = progress {
+                progress(done, total, &message);
             }
         };
-        let t = std::time::Instant::now();
-        let mut last = t;
+        let started = Instant::now();
+        let mut last = started;
         let mut tell = |done: usize| {
-            if done == 0 || last.elapsed() >= progress_update_interval {
+            if done == 0 || last.elapsed() >= progress_interval {
                 report(done, format!("Computing {what}"));
-                last = std::time::Instant::now();
+                last = Instant::now();
             }
         };
-        let tell = progress_callback
+        let tell = progress
             .is_some()
             .then_some(&mut tell as &mut dyn FnMut(usize));
-        let done = self.by_links(first_only, do_cocycles, forced, slow, tell);
-        let walked = t.elapsed().as_secs_f64();
-        let stats = std::env::var("EDGEWISE_STATS").is_ok();
+        let crowded_too = slow || asked == Some(true);
+        let done = self.by_links(first_only, do_cocycles, crowded_too, slow, tell);
+        let walked = started.elapsed().as_secs_f64();
         let Some((mut one, two)) = done else {
-            if stats {
+            if switches::stats() {
                 eprintln!("PASSSTATS {what} left to the columns s={walked:.4}");
             }
             return false;
@@ -2143,13 +2141,10 @@ where
         self.report_one_pass(&mut one, &mut births_and_deaths[1], &mut cocycles[1]);
         let counts = format!("{:?}", two.counts);
         if !first_only {
-            two.report(&self.dist, &mut births_and_deaths[2], &mut cocycles[2]);
+            two.report(self.dist, &mut births_and_deaths[2], &mut cocycles[2]);
         }
-        if self.verbose {
-            eprintln!("DEBUG: {what} done in one pass over {total} edges");
-        }
-        if stats {
-            let rest = t.elapsed().as_secs_f64() - walked;
+        if switches::stats() {
+            let rest = started.elapsed().as_secs_f64() - walked;
             let line = format!("s={walked:.4} report_s={rest:.4} {:?}", one.counts);
             if first_only {
                 eprintln!("PASSSTATS dim=1 {line}");
@@ -2165,11 +2160,15 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::algorithm::Ripser;
-    use crate::matrix::dense::CompressedDistanceMatrix;
+    use crate::engine::Ripser;
+    use crate::matrix::DenseDistanceMatrix;
+    use crate::testing::bits;
+    use crate::types::CoefficientT;
     use crate::utils::BinomialCoeffTable;
     use rand::{rngs::StdRng, Rng, SeedableRng};
+    use std::sync::Arc;
 
+    /// Bars and cocycles of every dimension from 1 on.
     type Flat = (Vec<Vec<u32>>, Vec<Vec<Vec<i32>>>);
 
     /// Bars as bits and cocycles of dimensions 1 to `top`, by columns and in
@@ -2211,26 +2210,22 @@ mod tests {
                     });
                 }
             }
-            let m = CompressedDistanceMatrix::<true>::from_distances(d).unwrap();
+            let m = DenseDistanceMatrix::from_lower_triangle(d).unwrap();
             let threshold = [0.9f32, 1.95, 9.0, 100.0][round / 7 % 4];
             let p = [2, 3, 47][round % 3] as CoefficientT;
             for top in [1, 2] {
                 let mut r = Ripser::new(m.clone(), top, threshold, 1.0, p, true).unwrap();
                 r.by_links = false;
-                r.compute_barcodes().unwrap();
-                let bits = |b: &[ValueT]| b.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-                let births = |r: &Vec<Vec<ValueT>>| -> Vec<Vec<u32>> {
-                    r[1..].iter().map(|b| bits(b)).collect()
-                };
+                r.compute_barcodes();
+                let births =
+                    |b: &[Vec<ValueT>]| -> Vec<_> { b[1..].iter().map(|b| bits(b)).collect() };
                 let columns: Flat = (
                     births(&r.births_and_deaths_by_dim),
                     r.cocycles_by_dim[1..].to_vec(),
                 );
                 let binom = BinomialCoeffTable::new(n as IndexT, 5).unwrap();
-                let edges = m.short_edges_under_threshold(threshold, n as IndexT, &binom);
-                let mut by_edges =
-                    MatrixReducer::new(&m, n as IndexT, threshold, 1.0, p, binom, false).unwrap();
-                by_edges.sorted_edges = edges.map(std::sync::Arc::new);
+                let edges = m.short_edges_under_threshold(threshold).map(Arc::new);
+                let by_edges = MatrixReducer::new(&m, threshold, 1.0, p, &binom, edges);
                 let pass = |cocycles: bool, slow: bool| -> Option<Flat> {
                     let first_only = top == 1;
                     let (mut one, two) =

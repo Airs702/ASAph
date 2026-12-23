@@ -1,77 +1,38 @@
-// Copyright 2025 Sichao He
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
-
-//! canns-lib: High-performance computational acceleration library for CANNS
+//! Persistent cohomology of Vietoris-Rips filtrations.
 //!
-//! This library provides Rust-based computational backends for the CANNS
-//! (Continuous Attractor Neural Networks) Python package.
+//! Up to dimension 2 the bars come from one pass over the edges, shortest
+//! first: an edge is looked at together with the common neighbours of its two
+//! ends, and one representative cocycle is kept for every class that is alive.
+//! No column of the coboundary matrix is built. What this pass does not take
+//! (higher dimensions, large primes, many edges of one length) goes through a
+//! column reduction in the manner of Ripser. Both give the same bars and the
+//! same cocycles, bit for bit. docs/METHOD.md explains the pass, README.md
+//! says how to call it from Python.
+//!
+//! ```
+//! use edgewise::{rips_dense, DenseDistanceMatrix, Options};
+//!
+//! // The corners of a square, one after the other: sides 1, diagonals 1.5.
+//! // The lengths are those of (1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2).
+//! let lengths = vec![1.0, 1.5, 1.0, 1.0, 1.5, 1.0];
+//! let square = DenseDistanceMatrix::from_lower_triangle(lengths)?;
+//! let results = rips_dense(square, Options::default())?;
+//! let loops = &results.births_and_deaths_by_dim[1];
+//! assert_eq!(loops.len(), 1);
+//! assert_eq!((loops[0].birth, loops[0].death), (1.0, 1.5));
+//! # Ok::<(), String>(())
+//! ```
 
-use pyo3::prelude::*;
+mod engine;
+mod matrix;
+#[cfg(feature = "python")]
+mod python;
+mod switches;
+#[cfg(test)]
+mod testing;
+mod types;
+mod utils;
 
-// mimalloc as global allocator is opt-in via the `mimalloc` cargo feature.
-// Default off because mimalloc 0.1.43 is incompatible with macOS Darwin 26
-// (see Cargo.toml note). On Linux/Windows users that want the small-alloc
-// perf boost can build with `--features mimalloc`.
-#[cfg(feature = "mimalloc")]
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
-// Transparent-huge-page hinting for large allocations, opt-in via the
-// `hugepage` cargo feature. See alloc_hugepage.rs for the measurement that
-// motivates it. Mutually exclusive with mimalloc above: Rust allows exactly
-// one `#[global_allocator]`, and this one wraps the system allocator, so
-// composing the two would need a third wrapper for no measured gain.
-#[cfg(all(feature = "hugepage", not(feature = "mimalloc")))]
-#[global_allocator]
-static GLOBAL: alloc_hugepage::HugePageAlloc<std::alloc::System> =
-    alloc_hugepage::HugePageAlloc(std::alloc::System);
-
-#[cfg(all(feature = "hugepage", not(feature = "mimalloc")))]
-pub mod alloc_hugepage;
-
-// External crate declarations for submodules
-extern crate rand;
-
-// Module declarations
-pub mod ripser;
-pub mod spatial;
-
-/// Python module: canns_lib
-///
-/// This is the main entry point for the canns_lib Python extension.
-/// It registers submodules for ripser and spatial functionality.
-#[pymodule]
-fn canns_lib(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
-    // Register _ripser_core submodule
-    let ripser_module = PyModule::new(py, "_ripser_core")?;
-    ripser::register_functions(&ripser_module)?;
-    m.add_submodule(&ripser_module)?;
-
-    // Register in sys.modules for direct import
-    py.import("sys")?
-        .getattr("modules")?
-        .set_item("canns_lib._ripser_core", ripser_module)?;
-
-    // Register _spatial_core submodule
-    let spatial_module = PyModule::new(py, "_spatial_core")?;
-    spatial::register_classes(&spatial_module)?;
-    m.add_submodule(&spatial_module)?;
-
-    // Register in sys.modules for direct import
-    py.import("sys")?
-        .getattr("modules")?
-        .set_item("canns_lib._spatial_core", spatial_module)?;
-
-    Ok(())
-}
+pub use engine::{rips_dense, rips_sparse, Options, Progress};
+pub use matrix::DenseDistanceMatrix;
+pub use types::{PersistencePair, RipsResults};

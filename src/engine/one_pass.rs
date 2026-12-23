@@ -17,12 +17,15 @@
 //! Equal labels share one record, so most triangles are settled by comparing
 //! two integers, and an edge whose ends carry no label is passed over.
 
-use super::reduction::{env_forced, MatrixReducer};
-use crate::matrix::traits::*;
-use crate::types::*;
-use crate::utils::BinomialCoeffTable;
+use super::reduction::MatrixReducer;
+use super::Progress;
+use crate::matrix::DistanceMatrix;
+use crate::switches::{forced, stats};
+use crate::types::{CoefficientT, DiameterIndexT, IndexT, PivotVal, ShortEdge, ValueT};
+use crate::utils::{BinomialCoeffTable, UnionFind};
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
+use std::time::Instant;
 
 /// Terms (column, coefficient), latest born column first.
 pub(super) type Terms = Rc<[(u32, u8)]>;
@@ -909,7 +912,7 @@ impl Walk<'_> {
         let (edges, columns) = (self.edges, self.columns);
         let mut left = columns.len();
         let mut parts = n;
-        let mut sets = crate::utils::UnionFind::new(n as IndexT);
+        let mut sets = UnionFind::new(n as IndexT);
         let mut class: Vec<ClassEdge> = Vec::new();
         let mut events = Vec::new();
         let mut i = 0;
@@ -1038,10 +1041,7 @@ pub(super) fn applies(edges: &[ShortEdge], n: usize, modulus: CoefficientT) -> O
     last.is_finite().then_some(equal)
 }
 
-impl<M> MatrixReducer<M>
-where
-    M: DistanceMatrix + VertexBirth + EdgeProvider + HasCofacets + Sync,
-{
+impl<M: DistanceMatrix> MatrixReducer<'_, M> {
     /// Reduce dimension 1 in one pass. `columns` is every edge that closes a
     /// loop, longest first; edges paired at their own length may be missing
     /// unless `all_pivots`. None when the input is left to the column
@@ -1082,7 +1082,7 @@ where
         Walk {
             edges,
             columns,
-            binom: &self.binomial_coeff,
+            binom: self.binomial_coeff,
             ratio: self.ratio,
             all_pivots,
             cocycles,
@@ -1126,44 +1126,41 @@ where
         }
     }
 
-    /// Dimension 1 of the barcode by `one_pass`, where the next dimension needs
-    /// its pivots (up to dimension 2 `compute_by_links` comes first); false, with
-    /// nothing changed, when it is left to the column reduction, as
+    /// Dimension 1 by `one_pass`, where the next dimension needs its pivots (up
+    /// to dimension 2 `compute_by_links` comes first); false, with nothing
+    /// changed, when it is left to the column reduction, as
     /// EDGEWISE_ONE_PASS_H1=0 asks for.
     #[allow(clippy::too_many_arguments)]
     pub fn compute_pairs_in_one_pass(
         &self,
         columns: &[DiameterIndexT],
-        pivot_column_index: &mut FxHashMap<IndexT, PivotVal>,
+        pivots: &mut FxHashMap<IndexT, PivotVal>,
         births_and_deaths: &mut Vec<ValueT>,
         cocycles: &mut Vec<Vec<i32>>,
         do_cocycles: bool,
         all_pivots: bool,
-        progress_callback: &Option<pyo3::Py<pyo3::PyAny>>,
+        progress: Option<&Progress>,
     ) -> bool {
-        if !env_forced("EDGEWISE_ONE_PASS_H1").unwrap_or(true) {
+        if !forced("EDGEWISE_ONE_PASS_H1").unwrap_or(true) {
             return false;
         }
-        let t = std::time::Instant::now();
+        let started = Instant::now();
         let Some(mut done) = self.one_pass(columns, all_pivots, do_cocycles, false) else {
             return false;
         };
         self.report_one_pass(&mut done, births_and_deaths, cocycles);
-        pivot_column_index.reserve(done.pivots.len());
-        pivot_column_index.extend(done.pivots.drain(..));
-        if std::env::var("EDGEWISE_STATS").is_ok() {
+        pivots.reserve(done.pivots.len());
+        pivots.extend(done.pivots.drain(..));
+        if stats() {
             eprintln!(
                 "PASSSTATS dim=1 s={:.3} columns={} {:?}",
-                t.elapsed().as_secs_f64(),
+                started.elapsed().as_secs_f64(),
                 columns.len(),
                 done.counts
             );
         }
-        if let Some(callback) = progress_callback {
-            pyo3::Python::attach(|py| {
-                let total = columns.len();
-                let _ = callback.call1(py, (total, total, "Completed H1 computation"));
-            });
+        if let Some(tell) = progress {
+            tell(columns.len(), columns.len(), "Completed H1 computation");
         }
         true
     }
@@ -1172,9 +1169,13 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::matrix::dense::CompressedDistanceMatrix;
+    use crate::matrix::DenseDistanceMatrix;
+    use crate::testing::bits;
     use rand::{rngs::StdRng, Rng, SeedableRng};
+    use std::sync::Arc;
+    use std::time::Duration;
 
+    /// Bars, cocycles and pivots.
     type Flat = (Vec<u32>, Vec<Vec<i32>>, Vec<(IndexT, usize, CoefficientT)>);
 
     /// Three ways to the same answer: classes of equal length taken edge by
@@ -1199,20 +1200,11 @@ mod tests {
                     });
                 }
             }
-            let m = CompressedDistanceMatrix::<true>::from_distances(d).unwrap();
+            let m = DenseDistanceMatrix::from_lower_triangle(d).unwrap();
             let threshold = [0.9f32, 2.0, 9.0, 100.0][round / 5 % 4];
             let p = [2, 3, 47][round % 3] as CoefficientT;
-            let mut edges = Vec::new();
-            for u in 1..n as IndexT {
-                for v in 0..u {
-                    let d = m.get(u as _, v as _);
-                    if d <= threshold {
-                        edges.push(ShortEdge::new(d, u as usize, v as usize));
-                    }
-                }
-            }
-            ShortEdge::sort(&mut edges);
-            let mut sets = crate::utils::UnionFind::new(n as IndexT);
+            let edges = m.short_edges_under_threshold(threshold).unwrap();
+            let mut sets = UnionFind::new(n as IndexT);
             let mut columns = Vec::new();
             for e in &edges {
                 let (u, v) = e.ends();
@@ -1228,20 +1220,20 @@ mod tests {
                 continue;
             }
             let binom = BinomialCoeffTable::new(n as IndexT, 5).unwrap();
-            let mut r =
-                MatrixReducer::new(&m, n as IndexT, threshold, 1.0, p, binom, false).unwrap();
-            r.sorted_edges = Some(std::sync::Arc::new(edges));
+            let edges = Some(Arc::new(edges));
+            let r = MatrixReducer::new(&m, threshold, 1.0, p, &binom, edges);
+            let sorted = |mut pivots: Vec<(IndexT, PivotVal)>| -> Vec<_> {
+                pivots.sort_unstable_by_key(|x| x.0);
+                pivots
+                    .iter()
+                    .map(|(t, v)| (*t, v.pos(), v.coeff()))
+                    .collect()
+            };
             let pass = |together| -> Flat {
                 let mut o = r.one_pass(&columns, true, true, together).unwrap();
                 let (mut b, mut c) = (Vec::new(), Vec::new());
                 r.report_one_pass(&mut o, &mut b, &mut c);
-                let mut q: Vec<_> = o
-                    .pivots
-                    .iter()
-                    .map(|(t, v)| (*t, v.pos(), v.coeff()))
-                    .collect();
-                q.sort_unstable();
-                (b.iter().map(|x| x.to_bits()).collect(), c, q)
+                (bits(&b), c, sorted(o.pivots))
             };
             let edgewise = pass(false);
             assert_eq!(edgewise, pass(true), "{round}");
@@ -1252,18 +1244,14 @@ mod tests {
                 &columns,
                 &mut map,
                 1,
-                &None,
-                std::time::Duration::from_secs(1),
-                &mut None,
+                None,
+                Duration::from_secs(1),
                 &mut b,
                 &mut c,
                 true,
-                true,
                 false,
             );
-            let mut q: Vec<_> = map.iter().map(|(t, v)| (*t, v.pos(), v.coeff())).collect();
-            q.sort_unstable();
-            let columnwise = (b.iter().map(|x| x.to_bits()).collect::<Vec<_>>(), c, q);
+            let columnwise = (bits(&b), c, sorted(map.into_iter().collect()));
             assert_eq!(edgewise, columnwise, "{round}");
             bars += b.len() / 2;
             runs += 1;

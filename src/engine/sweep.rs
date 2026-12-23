@@ -11,10 +11,15 @@
 //! terms of older triangles. Pivots appear in the same order, with the same
 //! owners and factors, as in the queue version, so bars and cocycles agree.
 
-use super::apparent::ApparentOracle;
-use super::reduction::{MatrixReducer, PivotLookup, PivotOwner};
-use crate::matrix::traits::*;
-use crate::types::*;
+use super::reduction::{MatrixReducer, PivotOwner};
+use super::store::ColumnStore;
+use crate::matrix::DistanceMatrix;
+use crate::switches::number;
+use crate::types::{
+    CoboundaryHeap, CoefficientT, DiameterEntryT, DiameterIndexT, IndexT, PivotVal, ShortEdge,
+};
+use crate::utils::edge_ends;
+use rustc_hash::FxHashMap;
 use std::collections::BinaryHeap;
 use std::sync::Arc;
 
@@ -22,10 +27,7 @@ use std::sync::Arc;
 /// whole stored column, each simplex of it with about n cofacets to queue, so
 /// a column changes over early.
 pub fn sweep_at() -> u64 {
-    std::env::var("EDGEWISE_SWEEP_AT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(16)
+    number("EDGEWISE_SWEEP_AT").map_or(16, |n| n as u64)
 }
 
 /// Length as an ordered integer; + 0.0 turns -0.0 into 0.0.
@@ -52,10 +54,9 @@ pub struct Sweeper {
     cset: Vec<u64>,
     gval: Vec<u8>,
     gset: Vec<u64>,
+    /// Columns it has finished, and the edges it walked for them.
     pub columns: u64,
     pub edges_walked: u64,
-    pub edges_active: u64,
-    pub link_reads: u64,
 }
 
 #[inline(always)]
@@ -139,8 +140,6 @@ impl Sweeper {
             gset: vec![0; words],
             columns: 0,
             edges_walked: 0,
-            edges_active: 0,
-            link_reads: 0,
         })
     }
 
@@ -216,16 +215,16 @@ impl Sweeper {
 }
 
 /// Everything of the surrounding reduction the sweep reads or adds to.
-pub struct Column<'a, 'b> {
+pub struct Column<'a> {
     pub dim: IndexT,
-    pub lookup: &'a PivotLookup<'b>,
-    pub before: usize,
+    pub pivots: &'a FxHashMap<IndexT, PivotVal>,
+    /// The birth sides of apparent pairs are not among the columns.
     pub apparent: bool,
-    pub store: &'a crate::engine::reduction::StoreT,
+    pub store: &'a ColumnStore,
     pub columns: &'a [DiameterIndexT],
-    pub reduction: &'a mut WorkingT,
+    pub reduction: &'a mut CoboundaryHeap,
+    /// Additions made by the sweep.
     pub rounds: u64,
-    pub otf_rounds: u64,
 }
 
 /// Terms of older triangles at the current edge: ((x << 16 | y), value)
@@ -278,20 +277,7 @@ fn top(a: &[u64], b: &[u64]) -> usize {
     usize::MAX
 }
 
-impl<M> MatrixReducer<M>
-where
-    M: DistanceMatrix + VertexBirth + EdgeProvider + HasCofacets + Sync,
-{
-    fn sweep_oracle(&self) -> ApparentOracle<'_, M> {
-        ApparentOracle {
-            dist: &self.dist,
-            n: self.n,
-            threshold: self.threshold,
-            binomial_coeff: &self.binomial_coeff,
-            modulus: self.modulus,
-        }
-    }
-
+impl<M: DistanceMatrix> MatrixReducer<'_, M> {
     fn rank(&self, mut v: [usize; 4], k: usize) -> IndexT {
         v[..k].sort_unstable();
         (0..k)
@@ -300,9 +286,9 @@ where
     }
 
     fn unrank3(&self, index: IndexT) -> [usize; 3] {
-        let mut o = [0; 16];
-        self.sweep_oracle().fill_vertices(index, 2, &mut o);
-        [o[2] as usize, o[1] as usize, o[0] as usize]
+        let mut o = [0; 3];
+        self.binomial_coeff.fill_vertices(index, 2, self.n, &mut o);
+        o.map(|v| v as usize)
     }
 
     /// The simplices of stored column `j` times the factor that cancels a
@@ -350,8 +336,8 @@ where
         for e in c.reduction.plain_entries() {
             let k = e.get_coefficient() as u32;
             if c.dim == 1 {
-                let (a, b) = self.get_edge_vertices(e.get_index(), self.n);
-                s.add_z(a as usize, b as usize, k);
+                let (a, b) = edge_ends(e.get_index());
+                s.add_z(a, b, k);
             } else {
                 let t = self.unrank3(e.get_index());
                 if (e.get_diameter() + 0.0).to_bits() == start {
@@ -401,7 +387,6 @@ where
     ) -> Option<DiameterEntryT> {
         let (bits, (u, v)) = (bits_of(&s.edges[i]), s.edges[i].ends());
         let (words, stride, p) = (s.words, s.words * 64, s.p);
-        let mut active = false;
         let mut w = words;
         let mut below = u64::MAX;
         while w > 0 {
@@ -418,17 +403,12 @@ where
                 below = u64::MAX;
                 continue;
             }
-            if !active {
-                active = true;
-                s.edges_active += 1;
-            }
             let b = 63 - m.leading_zeros() as usize;
             let x = at + b;
             let r = (k as u32 + s.z[u * stride + x] as u32 + p - s.z[v * stride + x] as u32) % p;
             c.rounds += 1;
             if c.apparent && top(&s.near[u * words..][..words], &s.near[v * words..][..words]) == x
             {
-                c.otf_rounds += 1;
                 s.add_z(u, v, p - r);
                 let idx = self.rank([u, v, 0, 0], 2);
                 c.reduction.push(DiameterEntryT::new(
@@ -441,7 +421,7 @@ where
             }
             let have = neg_if(v < x && x < u, r, p);
             let idx = self.rank([u, v, x, 0], 3);
-            match c.lookup.get(idx, c.before) {
+            match c.pivots.get(&idx).copied() {
                 None => {
                     c.rounds -= 1;
                     return Some(DiameterEntryT::new(
@@ -454,8 +434,8 @@ where
                     self.stored_simplices(c, pv, have, buf);
                     for e in buf.iter() {
                         c.reduction.push(*e);
-                        let (a, b) = self.get_edge_vertices(e.get_index(), self.n);
-                        s.add_z(a as usize, b as usize, e.get_coefficient() as u32);
+                        let (a, b) = edge_ends(e.get_index());
+                        s.add_z(a, b, e.get_coefficient() as u32);
                     }
                 }
             }
@@ -476,7 +456,6 @@ where
         let (bits, (u, v)) = (bits_of(&s.edges[i]), s.edges[i].ends());
         let (words, p) = (s.words, s.p);
         g.clear();
-        s.link_reads += (s.links[u].len() + s.links[v].len()) as u64;
         for (a, w) in [(u, v), (v, u)] {
             let nw = &s.near[w * words..][..words];
             for &(key, k) in &s.links[a] {
@@ -506,7 +485,6 @@ where
         buf: &mut Vec<DiameterEntryT>,
     ) -> Option<DiameterEntryT> {
         let (words, p, diam) = (s.words, s.p, f32::from_bits(bits));
-        s.edges_active += 1;
         merge_older(g, p);
         let add_c = |s: &mut Sweeper, t: [usize; 3], k: u32| {
             let w = t[0] + t[1] + t[2] - u - v;
@@ -564,7 +542,6 @@ where
                             let r = (s.gval[y] as u32 + cx as u32 + p - s.c[y] as u32) % p;
                             c.rounds += 1;
                             if c.apparent && top(&l, &s.near[y * words..][..words]) == x {
-                                c.otf_rounds += 1;
                                 s.c[y] = ((s.c[y] as u32 + r) % p) as u8;
                                 s.cset[w] |= 1u64 << b;
                                 let k = neg_if(odd(u, v, y), r, p);
@@ -580,7 +557,7 @@ where
                             }
                             let have = neg_if(odd(u, v, x) ^ odd(u, v, y), r, p);
                             let idx = self.rank([u, v, x, y], 4);
-                            let Some(pv) = c.lookup.get(idx, c.before) else {
+                            let Some(pv) = c.pivots.get(&idx).copied() else {
                                 c.rounds -= 1;
                                 s.reset_row();
                                 return Some(DiameterEntryT::new(diam, idx, have as CoefficientT));
@@ -640,14 +617,7 @@ where
         let is_r = |a: usize, b: usize| (rows[a * n + b] + 0.0).to_bits() == bits;
         let mut q: BinaryHeap<DiameterEntryT> = BinaryHeap::new();
         let spread = |e: DiameterEntryT, q: &mut BinaryHeap<DiameterEntryT>| {
-            let mut it = self.dist.cofacet_enumerator(
-                e,
-                c.dim,
-                self.n,
-                &self.binomial_coeff,
-                self.modulus,
-                self.threshold,
-            );
+            let mut it = self.cofacets(e, c.dim);
             while it.has_next(true) {
                 let f = it.next();
                 if (f.get_diameter() + 0.0).to_bits() == bits {
@@ -692,7 +662,6 @@ where
             }
             for (a, w) in [(u, v), (v, u)] {
                 let nw = &s.near[w * words..][..words];
-                s.link_reads += s.links[a].len() as u64;
                 for &(key, k) in &s.links[a] {
                     let (x, y) = ((key >> 16) as usize, (key & 0xffff) as usize);
                     if bit(nw, x) & bit(nw, y) && !(x < a && is_r(x, w)) && !(y < a && is_r(y, w)) {
@@ -721,11 +690,10 @@ where
                 continue;
             }
             e.set_coefficient(k as CoefficientT);
-            match self.pivot_owner(e, c.dim, c.lookup, c.before, c.apparent) {
+            match self.pivot_owner(e, c.dim, c.pivots, c.apparent) {
                 PivotOwner::Nobody => return Some(e),
                 PivotOwner::Apparent(mut f) => {
                     f.set_coefficient(self.modulus - f.get_coefficient());
-                    c.otf_rounds += 1;
                     buf.clear();
                     buf.push(f);
                 }
@@ -738,8 +706,8 @@ where
                 spread(*f, &mut q);
                 let k = f.get_coefficient() as u32;
                 if c.dim == 1 {
-                    let (a, b) = self.get_edge_vertices(f.get_index(), self.n);
-                    s.add_z(a as usize, b as usize, k);
+                    let (a, b) = edge_ends(f.get_index());
+                    s.add_z(a, b, k);
                 } else {
                     let t = self.unrank3(f.get_index());
                     if (f.get_diameter() + 0.0).to_bits() == bits {

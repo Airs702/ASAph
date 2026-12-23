@@ -1,11 +1,13 @@
-// Type definition modules
+//! The words the engine works with.
+
 pub mod coboundary_heap;
+pub mod edge;
 pub mod primitives;
 pub mod results;
 
-// Re-export public types
+pub use coboundary_heap::CoboundaryHeap;
+pub use edge::ShortEdge;
 pub use primitives::{
-    CoefficientT, DiameterEntryT, DiameterIndexT, EntryT, IndexDiameterT, IndexT, MatrixLayout,
-    PivotVal, ShortEdge, ValueT, WorkingT,
+    CoefficientT, DiameterEntryT, DiameterIndexT, EntryT, IndexDiameterT, IndexT, PivotVal, ValueT,
 };
-pub use results::{Cocycle, CocycleSimplex, PersistencePair, RepresentativeCocycle, RipsResults};
+pub use results::{PersistencePair, RipsResults};

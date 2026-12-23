@@ -1,77 +1,25 @@
 [build-system]
-requires = ["maturin>=1.0,<2.0"]
+requires = ["maturin>=1.9,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "canns-lib"
-description = "High-performance computational acceleration library for CANNS, providing optimized implementations for topological data analysis and neural network computations"
-authors = [
-    { name="Sichao He" },
-]
+name = "edgewise"
+description = "Persistent cohomology of Vietoris-Rips filtrations in one pass over the edges"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11,<4.0"
 dynamic = ["version"]
-
-dependencies = [
-    "numpy>=1.21.0",
-    "scipy>=1.7.0",
-    "scikit-learn>=1.0.0",
-    "psutil>=7.0.0",
-]
-
-classifiers = [
-    "Development Status :: 4 - Beta",
-    "Intended Audience :: Developers",
-    "Intended Audience :: Science/Research",
-    "Operating System :: OS Independent",
-    "Programming Language :: Python",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Programming Language :: Python :: 3.14",
-    "Programming Language :: Rust",
-    "Topic :: Scientific/Engineering :: Mathematics",
-    "Topic :: Scientific/Engineering :: Information Analysis",
-    "Topic :: Scientific/Engineering :: Artificial Intelligence",
-    "Typing :: Typed",
-]
-
-[project.urls]
-Repository = "https://github.com/routhleck/canns-lib"
-Homepage = "https://github.com/routhleck/canns-lib"
+dependencies = ["numpy>=1.21", "scipy>=1.7", "scikit-learn>=1.0"]
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=6.0",
-    "pytest-benchmark>=3.4.0",
-    "matplotlib>=3.3.0",
-    "persim>=0.3.0",
-    "ripser>=0.6.12",
-    "ratinabox>=1.6.0",
-]
+progress = ["tqdm"]
+test = ["pytest>=8", "ripser>=0.6.12"]
 
 [tool.maturin]
+bindings = "pyo3"
+features = ["extension-module"]
+module-name = "edgewise._core"
 python-source = "python"
-# Extract version from Cargo.toml
-version-from-cargo = true
-# Enable parallel features by default for releases. The `extension-module`
-# feature is also required so PyO3 produces a cdylib (not a libpython-linked
-# binary) when maturin invokes cargo. See Cargo.toml for the rationale.
-#
-# `hugepage` marks allocations >= 2 MB with MADV_HUGEPAGE. On the real ASA
-# workload it is worth 1.24x end to end (measured: 119.4 s -> 96.0 s mean over
-# three interleaved passes) with a bitwise-identical barcode on all 224
-# regression cells, because the pivot map is a single ~13 GB allocation and
-# 92% of its insert cost is page faults and TLB misses rather than hashing.
-# It is a no-op on non-Linux. Build with `--no-default-features` (or drop the
-# feature) to opt out: on a host with `defrag=madvise` under memory pressure a
-# marked region can stall while the kernel compacts.
-features = ["parallel", "hugepage", "extension-module"]
 
-[dependency-groups]
-dev = [
-    "maturin>=1.9.3",
-    "pytest>=8.4.1",
-]
+[tool.pytest.ini_options]
+testpaths = ["tests"]

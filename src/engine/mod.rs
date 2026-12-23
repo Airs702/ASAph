@@ -1,22 +1,25 @@
-// Core algorithm modules
+//! From lengths to bars.
+//!
+//! `algorithm` takes a matrix, does dimension 0 and chooses the route.
+//! Up to dimension 2 that is one pass over the edges by length: `stars` for
+//! dimension 2 (or 1 alone), `one_pass` for the groups of edges of equal
+//! length and for dimension 1 below a higher one. What they leave goes the
+//! way of Ripser, column by column: `assembly` lists the columns, `reduction`
+//! reduces them into `store`, `apparent` recognises the pairs that need no
+//! work, `sweep` finishes long columns without a queue of cofacets.
+
 pub mod algorithm;
 pub mod apparent;
 pub mod assembly;
-#[cfg(feature = "parallel")]
-pub mod lockfree;
 pub mod one_pass;
-#[cfg(test)]
-mod pivot_micro;
 pub mod reduction;
 pub mod stars;
+pub mod store;
 pub mod sweep;
 
-// Re-export public API
-pub use algorithm::{
-    lower_from_condensed, rips_dm, rips_dm_sparse, rips_dm_sparse_with_callback_and_interval,
-    rips_dm_with_callback_and_interval, rips_lower, Ripser,
-};
-
-// Re-export internal components
+pub use algorithm::{rips_dense, rips_sparse, Options, Ripser};
 pub use assembly::ColumnAssembler;
 pub use reduction::MatrixReducer;
+
+/// Told now and then how many of how many steps are done, and what they are.
+pub type Progress = Box<dyn Fn(usize, usize, &str) + Send + Sync>;
