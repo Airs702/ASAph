@@ -361,9 +361,9 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
                 flat.extend([u as i32, v as i32]);
             } else {
                 let index = simplex.get_index();
-                let count =
-                    self.binomial_coeff
-                        .fill_vertices(index, dim, self.n, &mut vertices);
+                let count = self
+                    .binomial_coeff
+                    .fill_vertices(index, dim, self.n, &mut vertices);
                 flat.extend(vertices[..count].iter().rev().map(|&v| v as i32));
             }
             flat.push(simplex.get_coefficient() as i32);
@@ -581,7 +581,9 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
         }
 
         if stats() {
-            let swept = sweeper.flatten().map_or((0, 0), |s| (s.columns, s.edges_walked));
+            let swept = sweeper
+                .flatten()
+                .map_or((0, 0), |s| (s.columns, s.edges_walked));
             eprintln!(
                 "COLUMNSTATS dim={dim} s={:.3} columns={total} pivots={} rounds={all_rounds} \
                  swept_columns={} swept_edges={} swept_rounds={swept_rounds}",

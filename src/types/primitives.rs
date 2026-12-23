@@ -224,7 +224,10 @@ mod tests {
         assert!(entry(1.0, 5) > entry(2.0, 9), "the shorter one comes first");
         assert!(entry(1.0, 9) > entry(1.0, 5), "then the larger index");
         let column = DiameterIndexT::new;
-        assert!(column(2.0, 9) < column(1.0, 5), "the longest column comes first");
+        assert!(
+            column(2.0, 9) < column(1.0, 5),
+            "the longest column comes first"
+        );
         assert!(column(1.0, 5) < column(1.0, 9), "then the smaller index");
     }
 }

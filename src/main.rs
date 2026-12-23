@@ -69,7 +69,7 @@ fn read(name: &str) -> Result<Vec<f32>, String> {
     let mut piece = Vec::with_capacity(PIECE as usize);
     loop {
         piece.clear();
-        let mut part = file.by_ref().take(PIECE);
+        let mut part = Read::by_ref(&mut file).take(PIECE);
         part.read_to_end(&mut piece).map_err(failed)?;
         if piece.is_empty() {
             return Ok(lengths);

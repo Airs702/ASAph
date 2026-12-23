@@ -231,7 +231,7 @@ pub struct Column<'a> {
 type Older = Vec<(u32, u32)>;
 
 fn merge_older(g: &mut Older, p: u32) {
-    g.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    g.sort_unstable_by_key(|a| std::cmp::Reverse(a.0));
     g.dedup_by(|b, a| {
         if a.0 == b.0 {
             a.1 = (a.1 + b.1) % p;

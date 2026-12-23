@@ -347,9 +347,8 @@ impl<M: DistanceMatrix> Ripser<M> {
         // so it keeps every column. Cocycles do not need that: a column that is
         // left out is one simplex, and the reduction adds that simplex with the
         // same coefficient, at the same step, as it would add the column.
-        let filter_apparent = self.filter_apparent
-            && self.ratio >= 1.0
-            && self.dim_max + 2 <= MAX_VERTICES as IndexT;
+        let filter_apparent =
+            self.filter_apparent && self.ratio >= 1.0 && self.dim_max + 2 <= MAX_VERTICES as IndexT;
 
         let mut columns: Vec<DiameterIndexT> = Vec::new();
         let mut simplices: Vec<DiameterIndexT> = Vec::new();
@@ -361,7 +360,8 @@ impl<M: DistanceMatrix> Ripser<M> {
             if dim == 1 {
                 // where possible the apparent columns are not even listed
                 let kept = if filter && short.is_some() {
-                    self.assembler().loops_without_apparent_cofacet(edges, &tree)
+                    self.assembler()
+                        .loops_without_apparent_cofacet(edges, &tree)
                 } else {
                     None
                 };

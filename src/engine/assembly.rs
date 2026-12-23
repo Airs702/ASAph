@@ -628,7 +628,11 @@ mod tests {
             );
             assert_eq!(columns, expected, "{ctx}");
             simplices.sort_unstable();
-            assert_eq!(simplices, if dim < dim_max { &every[..] } else { &[] }, "{ctx}");
+            assert_eq!(
+                simplices,
+                if dim < dim_max { &every[..] } else { &[] },
+                "{ctx}"
+            );
         }
     }
 
@@ -651,10 +655,7 @@ mod tests {
 
     /// The columns of a filtered dimension 2, triangle by triangle and edge by
     /// edge, and whether the second way applies.
-    fn filtered_triangles<M: DistanceMatrix>(
-        dist: &M,
-        threshold: f32,
-    ) -> ([Keys; 2], bool) {
+    fn filtered_triangles<M: DistanceMatrix>(dist: &M, threshold: f32) -> ([Keys; 2], bool) {
         let n = dist.size() as IndexT;
         let binomial = BinomialCoeffTable::new(n, 5).unwrap();
         let mut edges = dist.edges_under_threshold(threshold);
@@ -668,14 +669,7 @@ mod tests {
         let found = [false, true].map(|edge_filter| {
             assembler.edge_filter = edge_filter;
             let (mut parents, mut columns) = (edges.clone(), Vec::new());
-            assembler.assemble_columns_to_reduce(
-                &mut parents,
-                &mut columns,
-                &pivots,
-                2,
-                2,
-                true,
-            );
+            assembler.assemble_columns_to_reduce(&mut parents, &mut columns, &pivots, 2, 2, true);
             assert!(parents.is_empty());
             keys(&columns)
         });

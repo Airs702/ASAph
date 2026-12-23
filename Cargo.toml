@@ -2,6 +2,7 @@
 name = "edgewise"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.87"
 description = "Persistent cohomology of Vietoris-Rips filtrations in one pass over the edges"
 license = "Apache-2.0"
 readme = "README.md"

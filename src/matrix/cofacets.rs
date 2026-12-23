@@ -185,8 +185,7 @@ impl<'a, M: DistanceMatrix> Cofacets<'a, M> {
         let size = dist.size();
         let n = size as IndexT;
         let mut vertices = [0 as IndexT; MAX_VERTICES];
-        let num_vertices =
-            binomial_coeff.fill_vertices(simplex.get_index(), dim, n, &mut vertices);
+        let num_vertices = binomial_coeff.fill_vertices(simplex.get_index(), dim, n, &mut vertices);
         let rows = dist.rows();
         let mut row_starts = [0usize; MAX_VERTICES];
         if !rows.is_empty() {
@@ -489,7 +488,8 @@ mod tests {
                                     one_by_one(e, threshold, all)
                                 };
                                 let expected = run(&through_get, false);
-                                let others = [(&through_get, true), (&by_rows, false), (&by_rows, true)];
+                                let others =
+                                    [(&through_get, true), (&by_rows, false), (&by_rows, true)];
                                 for (m, cut_short) in others {
                                     assert_eq!(
                                         run(m, cut_short),

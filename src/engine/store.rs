@@ -103,7 +103,11 @@ mod tests {
         };
         let entry = |column: usize, k: usize| {
             let coefficient = (k % 5 + 1) as CoefficientT;
-            (0.5 + (column * 8 + k) as f32, (column * 31 + k) as IndexT, coefficient)
+            (
+                0.5 + (column * 8 + k) as f32,
+                (column * 31 + k) as IndexT,
+                coefficient,
+            )
         };
         let mut store = ColumnStore::with_capacity(10);
         for column in 0..500 {

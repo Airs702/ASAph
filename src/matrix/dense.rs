@@ -65,9 +65,7 @@ impl DenseDistanceMatrix {
                 return Err(missing.map_or(wrong, not_a_number));
             }
         };
-        Self::from_upper_triangle(n, |row, col| {
-            d[row * (2 * n - row - 1) / 2 + col - row - 1]
-        })
+        Self::from_upper_triangle(n, |row, col| d[row * (2 * n - row - 1) / 2 + col - row - 1])
     }
 
     /// From the upper triangle of a square matrix, read as `entry(row, col)`
@@ -190,7 +188,10 @@ impl DistanceMatrix for DenseDistanceMatrix {
     fn fill_rows(&mut self) {
         let n = self.size;
         let wanted = forced("EDGEWISE_ROW_READS").unwrap_or(true);
-        if !wanted || !self.rows.is_empty() || n * n * std::mem::size_of::<f32>() > ROW_COPY_MAX_BYTES {
+        if !wanted
+            || !self.rows.is_empty()
+            || n * n * std::mem::size_of::<f32>() > ROW_COPY_MAX_BYTES
+        {
             return;
         }
         self.rows = vec![0.0f32; n * n];
@@ -229,7 +230,11 @@ mod tests {
         for i in 0..4 {
             for j in 0..4 {
                 let (a, b) = (i.max(j), i.min(j));
-                let d = if a == b { 0.0 } else { lower[a * (a - 1) / 2 + b] };
+                let d = if a == b {
+                    0.0
+                } else {
+                    lower[a * (a - 1) / 2 + b]
+                };
                 assert_eq!((m.get(i, j), m.rows()[i * 4 + j]), (d, d));
             }
         }
@@ -257,7 +262,10 @@ mod tests {
         }
         // (1, 0), (2, 0), (2, 1)
         let message = lower(vec![1.0, 2.0, -0.5]).unwrap_err();
-        assert!(message.contains("-0.5 found between points 1 and 2"), "{message}");
+        assert!(
+            message.contains("-0.5 found between points 1 and 2"),
+            "{message}"
+        );
         let rounded = lower(vec![1.0, -0.0, -1e-7]).unwrap();
         assert!(rounded.distances().iter().all(|d| d.is_sign_positive()));
         assert_eq!(rounded.distances(), [1.0, 0.0, 0.0]);

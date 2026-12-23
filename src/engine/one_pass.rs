@@ -1187,7 +1187,9 @@ mod tests {
         let (mut bars, mut runs) = (0, 0);
         for round in 0..900 {
             let n = rng.gen_range(4..60usize);
-            let angle: Vec<f32> = (0..n).map(|_| rng.gen_range(0.0f32..6.28)).collect();
+            let angle: Vec<f32> = (0..n)
+                .map(|_| rng.gen_range(0.0..std::f32::consts::TAU))
+                .collect();
             let mut d = Vec::new();
             for u in 1..n {
                 for v in 0..u {
