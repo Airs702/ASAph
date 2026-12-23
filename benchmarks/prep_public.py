@@ -1,6 +1,6 @@
 """Distance matrices of the public data sets used by the RedZeD paper (arXiv 2606.06310, section 5), largest H1 and H2 size of each family.
 Fixed before any run. The paper does not state seeds, the noise law or the grid spacing: here seed 0, uniform points on the sphere, Gaussian noise 0.05 per coordinate, spheres on a cubic grid 3 apart, Euclidean distances.
-usage: prep_pub.py rawdir outdir"""
+usage: prep_public.py rawdir outdir"""
 import sys,os,json,numpy as np
 from scipy.spatial.distance import cdist
 raw,out=sys.argv[1]+'/',sys.argv[2]+'/pub/'; os.makedirs(out,exist_ok=True); info={}

@@ -1,3 +1,5 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
+
 //! Apparent pairs of length zero: a simplex and a cofacet of its own diameter
 //! that need no reduction to be paired.
 //!
@@ -15,7 +17,7 @@ use crate::types::{CoefficientT, DiameterEntryT, IndexT, ValueT};
 use crate::utils::BinomialCoeffTable;
 
 pub fn filter_apparent_requested() -> bool {
-    forced("EDGEWISE_FILTER_APPARENT").unwrap_or(true)
+    forced("ASAPH_FILTER_APPARENT").unwrap_or(true)
 }
 
 #[inline]

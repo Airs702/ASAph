@@ -18,7 +18,7 @@ try:
     from . import _core
 except ImportError as error:
     raise ImportError(
-        "the compiled part of edgewise is missing: build it with 'maturin develop --release'"
+        "the compiled part of asaph is missing: build it with 'maturin develop --release'"
     ) from error
 
 __all__ = ["ripser"]
@@ -164,7 +164,7 @@ def _leave_out_missing_pairs(dm, verbose):
     infinity, as it has without them: the bars are the same.
     """
     n = dm.shape[0]
-    switch = os.environ.get("EDGEWISE_NO_AUTO_SPARSE", "")
+    switch = os.environ.get("ASAPH_NO_AUTO_SPARSE", "")
     if n < 2 or switch in ("1", "true", "True", "yes"):
         return np.inf
     finite = np.isfinite(dm)
@@ -176,7 +176,7 @@ def _leave_out_missing_pairs(dm, verbose):
     thresh = float(dm[finite].max()) * 2.0 + 1.0
     if verbose:
         print(
-            f"edgewise: {missing:.1%} of the pairs are missing and are left out "
+            f"asaph: {missing:.1%} of the pairs are missing and are left out "
             f"by the threshold {thresh:.7g}",
             file=sys.stderr,
         )

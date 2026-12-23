@@ -26,7 +26,7 @@ Left out: the lock-free and sharded reductions, the GPU pass, the allocators
 (README.md says how to have large pages without them), the switches for
 ablations, and all that canns-lib does besides persistent cohomology.
 
-Different for callers of the compiled module: it is `edgewise._core`, its
+Different for callers of the compiled module: it is `asaph._core`, its
 functions are `ripser_square`, `ripser_condensed` and `ripser_sparse`, they
 return the keys `dgms`, `cocycles` and `num_edges`, and the environment
-variables begin with `EDGEWISE_`.
+variables begin with `ASAPH_`.

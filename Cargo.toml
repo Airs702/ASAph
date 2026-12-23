@@ -1,5 +1,5 @@
 [package]
-name = "edgewise"
+name = "asaph"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.87"
@@ -12,7 +12,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [[bin]]
-name = "edgewise"
+name = "asaph"
 path = "src/main.rs"
 # the documentation of the library has the same name
 doc = false

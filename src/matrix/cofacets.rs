@@ -15,7 +15,7 @@ pub const MAX_VERTICES: usize = 16;
 
 fn block_scan_requested() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| forced("EDGEWISE_BLOCK_SCAN").unwrap_or(true))
+    *ON.get_or_init(|| forced("ASAPH_BLOCK_SCAN").unwrap_or(true))
 }
 
 /// Candidates tested per step of the batched scan: one bit each in a `u64`.

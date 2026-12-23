@@ -311,7 +311,7 @@ impl<M: DistanceMatrix> Ripser<M> {
         let tree = self.compute_dim_0_pairs(count, edge_at);
         if self.verbose {
             eprintln!(
-                "edgewise: {} points, {count} edges up to {}, {} parts",
+                "asaph: {} points, {count} edges up to {}, {} parts",
                 self.n,
                 self.threshold,
                 self.n as usize - tree.len()
@@ -336,7 +336,7 @@ impl<M: DistanceMatrix> Ripser<M> {
             self.cocycles_by_dim = cocycles;
             if self.verbose {
                 let route = if done { "in one pass" } else { "by columns" };
-                eprintln!("edgewise: dimensions 1 to {} {route}", self.dim_max);
+                eprintln!("asaph: dimensions 1 to {} {route}", self.dim_max);
             }
             if done {
                 return;
@@ -421,7 +421,7 @@ impl<M: DistanceMatrix> Ripser<M> {
             if self.verbose {
                 let route = if in_one_pass { "one pass" } else { "columns" };
                 eprintln!(
-                    "edgewise: dimension {dim} by {route}, {} columns, {} bars",
+                    "asaph: dimension {dim} by {route}, {} columns, {} bars",
                     self.stored_columns,
                     bars.len() / 2
                 );

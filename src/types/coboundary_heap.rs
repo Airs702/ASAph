@@ -80,18 +80,18 @@ const NONE: u32 = u32::MAX;
 
 /// The heap size at which a column is split: `usize::MAX` when switched off.
 fn spill_threshold() -> usize {
-    if forced("EDGEWISE_BUCKET_QUEUE") == Some(false) {
+    if forced("ASAPH_BUCKET_QUEUE") == Some(false) {
         return usize::MAX;
     }
-    number("EDGEWISE_BUCKET_AT").map_or(SPILL_AT, |n| n.max(2))
+    number("ASAPH_BUCKET_AT").map_or(SPILL_AT, |n| n.max(2))
 }
 
 fn bucket_count() -> usize {
-    number("EDGEWISE_BUCKETS").unwrap_or(BUCKETS)
+    number("ASAPH_BUCKETS").unwrap_or(BUCKETS)
 }
 
 fn table_requested() -> bool {
-    forced("EDGEWISE_DIAMETER_TABLE").unwrap_or(true)
+    forced("ASAPH_DIAMETER_TABLE").unwrap_or(true)
 }
 
 /// Largest table, in slots of one byte: C(n, 2) for n = 5,793.

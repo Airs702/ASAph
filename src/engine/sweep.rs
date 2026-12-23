@@ -27,7 +27,7 @@ use std::sync::Arc;
 /// whole stored column, each simplex of it with about n cofacets to queue, so
 /// a column changes over early.
 pub fn sweep_at() -> u64 {
-    number("EDGEWISE_SWEEP_AT").map_or(16, |n| n as u64)
+    number("ASAPH_SWEEP_AT").map_or(16, |n| n as u64)
 }
 
 /// Length as an ordered integer; + 0.0 turns -0.0 into 0.0.

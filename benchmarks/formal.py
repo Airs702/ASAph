@@ -1,12 +1,13 @@
-"""Formal timing of the merged engine beside the two newest engines. Protocol of BM1 and of formal.py (12-22): the same matrices, one process at a time, arms taking turns, quiet gate every fifth block,
-a cell repeated (up to three times) when somebody else used more than one core. Rules fixed on 2026-12-23 before any run.
-usage: formal_new.py set reps [limit]     sets: H1 H2 pair1 pair2 size1 size2 big2 pub1 pub2
-Through Python, clock around the call (child_py.py: BM1's child script, with the modulus and the cocycles as settings; at H1 the first matrix of a process is run once before the clock starts, at H2 there is no such run):
-  new16 new1 merged engine, 16 / 1 threads, modulus 47, bars only (what the formal tables show for the other libraries); new1c the same with cocycles, 1 thread; new1m2 modulus 2 (public data only)
+"""The formal timing: the same matrices for every program, one process at a time, the programs taking turns. The script as it ran on 2026-12-23; the folders in it are those of that machine.
+A quiet gate every fifth block; a cell is measured again (up to three times) when somebody else used more than one core.   usage: formal.py SET REPETITIONS [LIMIT]     sets: H1 H2 pair1 pair2 size1 size2 big2 pub1 pub2
+Called from Python, clock around the call (child_py.py; in dimension 1 the first matrix of a process is run once before the clock starts, in dimension 2 there is no such run):
+  new16 new1 this engine, 16 / 1 threads, modulo 47, bars only; new1c the same with cocycles, 1 thread; new1m2 modulo 2 (public data only)
   old16 old1 canns-lib of 12-22, first repetition only: is the machine as fast as on that day?
-As programs, clock from start to exit, so reading the float32 triangle and printing the bars are included (BM1 timed C++ Ripser like this):
-  prog47 prog2 merged engine, 1 thread; pcph PCPH 0.1.0 (3105d50), 1 thread; forest1 ripser-forest 21833d1, its sparse program, 1 thread; forest16 its parallel program, 16 threads. These two know modulus 2 only.
-Limits: 600 s for one matrix, 80 GB of address space (public data 50 GB). In the size sets an arm that ran out of time is not tried on larger matrices. Public data: a cell of more than 120 s, out of time or failed is not repeated."""
+As programs, clock from start to exit, so reading the float32 triangle and printing the bars are included:
+  prog47 prog2 this engine, 1 thread; pcph PCPH 0.1.0 (3105d50), 1 thread; forest1 ripser-forest 21833d1, its sparse program, 1 thread; forest16 its parallel program, 16 threads. The last three know modulo 2 only.
+Environment: NEWPY and NEWPROG are the Python and the program of the engine to time, NAMED=1 says that the program has named options, ARMS chooses the programs, TAG is a mark in the names of the results.
+The first run timed a trial build, the second (TAG=_ew) the build of this repository. In both NEWPY had a module canns_lib.ripser that passes the call on to the engine.
+Limits: 600 s for one matrix, 80 GB of address space (public data 50 GB). In the size sets a program that ran out of time is not tried on larger matrices. Public data: a cell of more than 120 s, out of time or failed is not repeated."""
 import sys,os,json,re,time,subprocess,resource,shutil,tempfile,numpy as np
 HOME=os.path.expanduser('~/ASA_agent/'); B=HOME+'BENCH_20261216/'; sys.path.insert(0,B)
 from guard import quiet,_stat,HZ
@@ -14,7 +15,8 @@ H=os.path.dirname(os.path.abspath(__file__))+'/'; NEW=os.environ.get('NEWPY',HOM
 PY=dict(new16=(NEW,16,47,0),new1=(NEW,1,47,0),new1c=(NEW,1,47,1),new1m2=(NEW,1,2,0),old16=(O9,16,47,0),old1=(O9,1,47,0))
 def prog(a,b,t,md):
     m=str(md)
-    return {'prog47':[PROG,b,t,'print',m,'47'],'prog2':[PROG,b,t,'print',m,'2'],'pcph':[X+'ph_cli',b,'--format','binary','--maxdim',m,'--threshold',t],
+    own=lambda p:[PROG,'--dim',m,'--modulus',p,'--threshold',t,b] if os.environ.get('NAMED') else [PROG,b,t,'print',m,p]
+    return {'prog47':own('47'),'prog2':own('2'),'pcph':[X+'ph_cli',b,'--format','binary','--maxdim',m,'--threshold',t],
             'forest1':[X+'ripser-forest-sparse','--format','binary','--dim',m,'--threshold',t,b],'forest16':[X+'ripser-forest-parallel','--threads','16','--dim',m,'--threshold',t,b]}[a]
 s,reps=sys.argv[1],int(sys.argv[2]); lim=int(sys.argv[3]) if len(sys.argv)>3 else 0; md=int(s[-1]); cap,slow=600,120; step=1; pub=s[:3]=='pub'; size=s[:-1] in('size','big'); mem=50e9 if pub else 80e9
 rd=lambda f:[json.loads(l) for l in open(f)] if os.path.exists(f) else []
@@ -55,7 +57,7 @@ def clean(D,T):       # sorted bars of positive length; what is still open at th
     return o
 def apart(A,Q):       # largest relative difference between two sets of bars; None when their numbers differ
     if any(len(a)!=len(q) or (np.isinf(a[:,1])!=np.isinf(q[:,1])).any() for a,q in zip(A,Q)): return None
-    return max([0.]+[float((np.abs(a-q)/np.maximum(np.abs(q),1e-30))[np.isfinite(a)&np.isfinite(q)].max()) for a,q in zip(A,Q) if len(a)])
+    return max([0.]+[float((np.abs(a-q)/np.maximum(np.abs(q),1e-30))[np.isfinite(a)&np.isfinite(q)].max(initial=0.)) for a,q in zip(A,Q) if len(a)])
 print(s,len(F),'matrices',use,once,'reps',reps,time.strftime('%m-%d %H:%M'),flush=True); W=tempfile.mkdtemp(prefix='formal_new_',dir='/dev/shm')
 def python(a,w,r):
     py,th,p,co=PY[a]; tmp=W+'/part'; os.path.exists(tmp) and os.remove(tmp); env=dict(os.environ,CUDA_VISIBLE_DEVICES='',RAYON_NUM_THREADS=str(th),OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1',PHP=str(p),COC=str(co)); why={}

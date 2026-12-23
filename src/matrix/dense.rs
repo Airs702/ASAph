@@ -187,7 +187,7 @@ impl DistanceMatrix for DenseDistanceMatrix {
 
     fn fill_rows(&mut self) {
         let n = self.size;
-        let wanted = forced("EDGEWISE_ROW_READS").unwrap_or(true);
+        let wanted = forced("ASAPH_ROW_READS").unwrap_or(true);
         if !wanted
             || !self.rows.is_empty()
             || n * n * std::mem::size_of::<f32>() > ROW_COPY_MAX_BYTES

@@ -3,7 +3,7 @@ requires = ["maturin>=1.9,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "edgewise"
+name = "asaph"
 description = "Persistent cohomology of Vietoris-Rips filtrations in one pass over the edges"
 readme = "README.md"
 license = "Apache-2.0"
@@ -19,7 +19,7 @@ test = ["pytest>=8", "ripser>=0.6.12", "tqdm"]
 [tool.maturin]
 bindings = "pyo3"
 features = ["extension-module"]
-module-name = "edgewise._core"
+module-name = "asaph._core"
 python-source = "python"
 
 [tool.pytest.ini_options]

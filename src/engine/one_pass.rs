@@ -1129,7 +1129,7 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
     /// Dimension 1 by `one_pass`, where the next dimension needs its pivots (up
     /// to dimension 2 `compute_by_links` comes first); false, with nothing
     /// changed, when it is left to the column reduction, as
-    /// EDGEWISE_ONE_PASS_H1=0 asks for.
+    /// ASAPH_ONE_PASS_H1=0 asks for.
     #[allow(clippy::too_many_arguments)]
     pub fn compute_pairs_in_one_pass(
         &self,
@@ -1141,7 +1141,7 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         all_pivots: bool,
         progress: Option<&Progress>,
     ) -> bool {
-        if !forced("EDGEWISE_ONE_PASS_H1").unwrap_or(true) {
+        if !forced("ASAPH_ONE_PASS_H1").unwrap_or(true) {
             return false;
         }
         let started = Instant::now();
@@ -1237,8 +1237,8 @@ mod tests {
                 r.report_one_pass(&mut o, &mut b, &mut c);
                 (bits(&b), c, sorted(o.pivots))
             };
-            let edgewise = pass(false);
-            assert_eq!(edgewise, pass(true), "{round}");
+            let one_pass = pass(false);
+            assert_eq!(one_pass, pass(true), "{round}");
             // `compute_pairs` reduces column by column
             let mut map = FxHashMap::default();
             let (mut b, mut c) = (Vec::new(), Vec::new());
@@ -1253,8 +1253,8 @@ mod tests {
                 true,
                 false,
             );
-            let columnwise = (bits(&b), c, sorted(map.into_iter().collect()));
-            assert_eq!(edgewise, columnwise, "{round}");
+            let by_columns = (bits(&b), c, sorted(map.into_iter().collect()));
+            assert_eq!(one_pass, by_columns, "{round}");
             bars += b.len() / 2;
             runs += 1;
         }

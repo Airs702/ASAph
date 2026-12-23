@@ -57,7 +57,7 @@ impl<'a, M: DistanceMatrix> ColumnAssembler<'a, M> {
             threshold,
             binomial_coeff,
             modulus,
-            edge_filter: forced("EDGEWISE_EDGE_FILTER").unwrap_or(true),
+            edge_filter: forced("ASAPH_EDGE_FILTER").unwrap_or(true),
         }
     }
 

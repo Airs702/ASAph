@@ -1,6 +1,6 @@
 //! The bars of a distance matrix in a file.
 
-use edgewise::{rips_dense, DenseDistanceMatrix, Options, RipsResults};
+use asaph::{rips_dense, DenseDistanceMatrix, Options, RipsResults};
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
 use std::process::ExitCode;
@@ -8,7 +8,7 @@ use std::str::FromStr;
 use std::time::Instant;
 
 const USAGE: &str = "\
-usage: edgewise [options] FILE
+usage: asaph [options] FILE
 
 FILE holds the lower triangle of a distance matrix as little-endian float32,
 row by row: (1, 0), (2, 0), (2, 1), (3, 0), ... One line per bar goes to the
@@ -123,14 +123,14 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Err(e) => {
-            eprintln!("edgewise: {e}\n\n{USAGE}");
+            eprintln!("asaph: {e}\n\n{USAGE}");
             return ExitCode::from(2);
         }
     };
     match run(request) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("edgewise: {e}");
+            eprintln!("asaph: {e}");
             ExitCode::FAILURE
         }
     }

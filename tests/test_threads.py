@@ -8,11 +8,11 @@ from threading import Barrier
 import numpy as np
 import pytest
 
-from edgewise import _core, ripser
+from asaph import _core, ripser
 from inputs import KINDS, everything, upper_entries
 
 FORMS = {"dense": np.asarray, "sparse": upper_entries}
-COLUMNS = "EDGEWISE_ONE_PASS_H1"
+COLUMNS = "ASAPH_ONE_PASS_H1"
 
 
 def compute(d):

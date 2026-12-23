@@ -37,7 +37,7 @@ const LOOK_AHEAD: usize = 1 << 16;
 const LOOK_AHEAD_FROM: usize = 1 << 18;
 
 fn looks_ahead(columns: usize) -> bool {
-    forced("EDGEWISE_APPARENT").unwrap_or(columns >= LOOK_AHEAD_FROM)
+    forced("ASAPH_APPARENT").unwrap_or(columns >= LOOK_AHEAD_FROM)
 }
 
 /// What the pivot of a working column collides with.
@@ -148,7 +148,7 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
         #[cfg(feature = "parallel")]
         if columns.len() > 1
             && rayon::current_num_threads() > 1
-            && forced("EDGEWISE_APPARENT_PAR").unwrap_or(true)
+            && forced("ASAPH_APPARENT_PAR").unwrap_or(true)
         {
             return columns.par_iter().map(of).collect();
         }
@@ -410,7 +410,7 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
             && !do_cocycles
             && dim + 2 <= MAX_VERTICES as IndexT
             && looks_ahead(total);
-        let chunk = number("EDGEWISE_APPARENT_CHUNK").filter(|&c| c > 0);
+        let chunk = number("ASAPH_APPARENT_CHUNK").filter(|&c| c > 0);
         let chunk = chunk.unwrap_or(LOOK_AHEAD);
         let mut ahead: Vec<DiameterEntryT> = Vec::new();
 
@@ -605,7 +605,7 @@ mod tests {
 
     #[test]
     fn looking_ahead_starts_at_the_column_threshold() {
-        if std::env::var_os("EDGEWISE_APPARENT").is_none() {
+        if std::env::var_os("ASAPH_APPARENT").is_none() {
             assert!(!looks_ahead(0));
             assert!(!looks_ahead(LOOK_AHEAD_FROM - 1));
             assert!(looks_ahead(LOOK_AHEAD_FROM));

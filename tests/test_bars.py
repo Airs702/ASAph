@@ -5,7 +5,7 @@ import itertools
 import numpy as np
 import pytest
 
-from edgewise import ripser
+from asaph import ripser
 from inputs import KINDS, as_sets, cloud, facets, lengths, sphere, torus, upper_entries
 
 

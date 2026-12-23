@@ -7,7 +7,7 @@ import pytest
 from scipy.sparse import coo_matrix, csc_matrix, csr_matrix
 from scipy.spatial.distance import pdist, squareform
 
-from edgewise import _core, ripser
+from asaph import _core, ripser
 from inputs import as_sets, cloud, everything, lengths, sphere, upper_entries
 
 
@@ -111,7 +111,7 @@ def test_missing_pairs_are_left_out(monkeypatch, capfd):
     d[d > 1.2] = np.inf
     got = ripser(d, maxdim=2, distance_matrix=True, do_cocycles=True, verbose=True)
     assert "of the pairs are missing" in capfd.readouterr().err
-    monkeypatch.setenv("EDGEWISE_NO_AUTO_SPARSE", "1")
+    monkeypatch.setenv("ASAPH_NO_AUTO_SPARSE", "1")
     kept = ripser(d, maxdim=2, distance_matrix=True, do_cocycles=True, verbose=True)
     assert "of the pairs are missing" not in capfd.readouterr().err
     assert as_sets(got) == as_sets(kept) == as_sets(ripser(d, 2, 1.2, distance_matrix=True))

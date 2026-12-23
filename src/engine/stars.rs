@@ -2093,8 +2093,8 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
 
     /// The barcode up to dimension `top`, 1 or 2, in one pass over the edges;
     /// false, with nothing changed, when it is left to the column reduction.
-    /// EDGEWISE_ONE_PASS_H1=0 asks for that, and EDGEWISE_ONE_PASS_H2=0
-    /// where H2 is wanted; EDGEWISE_ONE_PASS_H2=1 keeps crowded lengths
+    /// ASAPH_ONE_PASS_H1=0 asks for that, and ASAPH_ONE_PASS_H2=0
+    /// where H2 is wanted; ASAPH_ONE_PASS_H2=1 keeps crowded lengths
     /// here.
     pub fn compute_by_links(
         &self,
@@ -2106,11 +2106,11 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         progress_interval: Duration,
     ) -> bool {
         let first_only = top == 1;
-        let asked = switches::forced("EDGEWISE_ONE_PASS_H2").filter(|_| !first_only);
-        if asked == Some(false) || switches::forced("EDGEWISE_ONE_PASS_H1") == Some(false) {
+        let asked = switches::forced("ASAPH_ONE_PASS_H2").filter(|_| !first_only);
+        if asked == Some(false) || switches::forced("ASAPH_ONE_PASS_H1") == Some(false) {
             return false;
         }
-        let slow = !first_only && switches::forced("EDGEWISE_STARS_SLOW").unwrap_or(false);
+        let slow = !first_only && switches::forced("ASAPH_STARS_SLOW").unwrap_or(false);
         let what = if first_only { "H1" } else { "H1 and H2" };
         let total = self.sorted_edges.as_ref().map_or(0, |e| e.len());
         let progress = progress.filter(|_| total > 0);

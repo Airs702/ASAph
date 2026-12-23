@@ -9,10 +9,10 @@ all its edges are. The engine reports when classes of cohomology in dimension
 request a cocycle for each class: a value on every edge (dimension 1) or
 triangle (dimension 2) that represents it as long as it lives.
 
-Ripser and most programs after it do this by columns: they walk the filtration
-once for every class, building the coboundary of its column as they go. Here
-the edges are walked once, and all classes that are alive are carried along
-(`src/engine/stars.rs`, `src/engine/one_pass.rs`).
+Ripser and most programs after it do this by columns, one after the other, one
+for every class, and go each time through the cofacets of the simplices in the
+column. Here the edges are walked once, and all classes that are alive are
+carried along (`src/engine/stars.rs`, `src/engine/one_pass.rs`).
 
 ## What is kept
 
@@ -37,8 +37,11 @@ all the triangles and tetrahedra that come in with this edge.
 2. **The link is connected and no triangle (u, w, x) or (v, w, x) next to it
    has a label.** Nothing happens in dimension 2: the new triangles get the
    value 0. In dimension 1 the edge gets the value that any one point of the
-   link forces, z(u, v) = z(u, w) + z(w, v). This is the case for almost every
-   edge, and it is found out with a few operations on words of bits.
+   link forces, z(u, v) = z(u, w) + z(w, v). On most data this is the case for
+   almost every edge ([WHY_FAST.md](WHY_FAST.md) has the numbers), and a few
+   passes over rows of bits find it out. They look at the marked pairs (u, w)
+   and (v, w), so an edge can also be stopped by a labelled triangle that ends
+   outside the link. That costs time and changes nothing.
 3. **One point a of the link is joined to all others.** No class of dimension 2
    appears or disappears; the values are carried over from the triangles at a.
 4. **Anything else.** For the coboundary to vanish on (u, v, w, x), the values
@@ -66,10 +69,11 @@ few, which does not change the bars.
 ## Edges of equal length
 
 The order among equal lengths is that of Ripser, and it decides which class
-ends. The edges of one length are still taken one after the other if no
-triangle or tetrahedron holds two of them and classes appear or disappear at
-one of them at most, or if all links are connected and nothing ends. Otherwise
-their triangles and tetrahedra are listed, sorted and taken one by one.
+ends. The edges of one length are still taken one after the other if there are
+at most 32 of them, no triangle holds two of them, and either no tetrahedron
+does and classes appear or disappear at one of them at most, or all links are
+connected and nothing ends. Otherwise their triangles and tetrahedra are listed,
+sorted and taken one by one.
 
 ## When the columns are used
 
@@ -81,11 +85,13 @@ The input goes to the column reduction (`src/engine/reduction.rs`, with
 - there are fewer than 3 or more than 32,768 points,
 - a pair at distance infinity is in the filtration, because the threshold is
   infinite too,
-- dimension 2 is wanted and equal lengths are the rule: on average more than 16
-  edges have the length of an edge,
-- or the triangles and tetrahedra to be listed for equal lengths become too
-  many. Then the work done so far is lost; in the worst case met in the tests
-  the run took twice the time of the columns alone.
+- dimension 2 is wanted and equal lengths are the rule: on average an edge
+  shares its length with more than 15 others (dimension 1 is then still done in
+  one pass if possible),
+- the triangles and tetrahedra to be listed for equal lengths become too many,
+  or more than 2^25 different lists of values come up. Then the work done so far
+  is lost; in the worst case met in the tests the run took twice the time of the
+  columns alone.
 
 The column reduction is that of Ripser: the coboundary matrix, longest simplex
 first, with clearing and with apparent pairs left out. After 16 additions a
@@ -96,12 +102,18 @@ prime up to 127; elsewhere the queue of the coboundary stays.
 
 ## What it costs
 
-With n points, m edges and W = n / 64 words in a row of bits: every edge costs
-at least W operations for its link, and more for the test whether the link is
-connected, which mostly ends after a few points. The labels cost what the open
-classes make them cost: little on point clouds with a few long bars, much where
-thousands of classes are open at the same time, as for random distances. Such
-matrices are slower here than in ripser-forest.
+With n points, m edges and W = n / 64 words in a row of bits: for dimension 2
+every edge costs at least W operations for its link, and more for the test
+whether the link is connected, which mostly ends after a few points. For
+dimension 1 alone the first point of the link ends the test.
+
+The labels cost what the open classes make them cost. That is little where no
+large cavity stays open. It is much where one does, because many triangles then
+carry a value: 2,400 points take 0.16 s in a ball and 10.6 s on a sphere
+(informal times). And it is much where thousands of classes are open at the same
+time, as for random distances. Those are slower here than in ripser-forest, and
+modulo 47 also slower than in PCPH, which knows modulo 2 only; modulo 2 they are
+faster here than in PCPH.
 
 The pass runs on one thread.
 
@@ -113,12 +125,18 @@ The combination was written for this project. Its parts are known:
   Vejdemo-Johansson (2009), de Silva, Morozov and Vejdemo-Johansson (2011).
 - Equal lists of values stored once: Boissonnat, Dey and Maria, *The compressed
   annotation matrix* (2013); annotations: Dey, Fan and Wang (2014).
+- What one edge can change is read off its link: known, see Adamaszek (2012) and
+  Pritam (2026).
 - To skip or to write down the whole star of an edge (steps 2 and 3), and the
   search for the point a: PCPH by Arithro Choudhury (MIT). These two steps
-  follow its source closely.
-- Links that are cones change nothing: Boissonnat and Pritam (2020). Triangles
-  counted by the components of a link: Koyama, Memoli, Robins and Turner
-  (2023).
+  follow its source closely, and its `docs/math.md` proves them modulo 2. Before
+  it Perseus 6 by Vidit Nanda (MIT) already left out the star of an edge if one
+  point is joined to all others, modulo any prime.
+- Links that are cones change nothing: Boissonnat and Pritam (2020). Why nearly
+  every link is one where the points fill a region of Euclidean space and the
+  edge is much longer than the gaps between them: Bobrowski and Skraba (2024).
+  Triangles counted by the components of a link, and edges skipped by that
+  geometry in dimension 1: Koyama, Memoli, Robins and Turner (2023).
 - A cocycle of dimension 2 kept as rows of bits and solved along a connected
   link: holos by Tor Kringeland and contributors (MIT or Apache 2.0). Bits for
   the pairs next to which a column has entries, and the column reduction

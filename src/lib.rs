@@ -10,7 +10,7 @@
 //! says how to call it from Python.
 //!
 //! ```
-//! use edgewise::{rips_dense, DenseDistanceMatrix, Options};
+//! use asaph::{rips_dense, DenseDistanceMatrix, Options};
 //!
 //! // The corners of a square, one after the other: sides 1, diagonals 1.5.
 //! // The lengths are those of (1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2).

@@ -1,6 +1,7 @@
 /* runs one program once: runone SECONDS_LIMIT BYTES_LIMIT STDOUT_FILE STDERR_FILE PROGRAM ARGS...
    prints: wall seconds from just before the start to the exit, peak memory in KB, CPU seconds, wait status (or "timeout").
-   A tiny program, because the peak memory of a child starts at the peak of whoever starts it. */
+   A tiny program, because the peak memory of a child starts at the peak of whoever starts it.
+   gcc -O2 -o runone runone.c   formal.py and why/turns.py look for it in their own folders */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>

@@ -1,3 +1,5 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
+
 //! Switches read from the environment.
 //!
 //! Every fast path has one, so that two routes to the same answer can be
@@ -24,9 +26,9 @@ pub(crate) fn number(name: &str) -> Option<usize> {
     std::env::var(name).ok()?.trim().parse().ok()
 }
 
-/// `EDGEWISE_STATS`: say on stderr which route was taken and how much it did.
+/// `ASAPH_STATS`: say on stderr which route was taken and how much it did.
 pub(crate) fn stats() -> bool {
-    std::env::var_os("EDGEWISE_STATS").is_some()
+    std::env::var_os("ASAPH_STATS").is_some()
 }
 
 #[cfg(test)]

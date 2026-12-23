@@ -1,30 +1,114 @@
-# edgewise
+# ASAph
 
 Persistent cohomology of Vietoris-Rips filtrations: bars and representative
 cocycles from points or from a distance matrix, dense or sparse, modulo any
 prime up to 251. Up to dimension 2 everything comes from one pass over the
 edges; what that pass does not take goes through a column reduction. Both give
-the same bars and cocycles, bit for bit. [docs/METHOD.md](docs/METHOD.md)
-explains how.
+the same bars and cocycles, bit for bit. A bar says at which length a component,
+a loop or a cavity appears and at which it ends.
+[docs/METHOD.md](docs/METHOD.md) explains how it works.
 
-The engine was taken out of canns-lib and developed further. The name is a
-working name, and nothing has been published.
+The engine was taken out of canns-lib and developed further. The name is
+provisional, and nothing has been published. 中文说明：[说明.md](说明.md)
+
+## How fast it is
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/scaling-dark.svg">
+  <img alt="Seconds against points for ASAph, PCPH and ripser-forest, up to dimension 2 and up to dimension 1" src="docs/scaling-light.svg">
+</picture>
+
+Medians over 60 matrices for dimension 2 and 440 for dimension 1, most of them
+from neural recordings, up to 1,200 points each. One thread where nothing else
+is said.
+
+| | Dimension 2, s | MB | Dimension 1, s | MB |
+|---|---|---|---|---|
+| *Programs, from start to exit* | | | | |
+| **ASAph** | **0.048** | 11 | **0.024** | 10 |
+| PCPH | 0.141 | 15 | 0.028 | 12 |
+| ripser-forest | 0.318 | 72 | 0.031 | 18 |
+| ripser-forest, 16 threads | 0.122 | 78 | 0.034 | 23 |
+| *From Python, the call alone* | | | | |
+| **ASAph** | **0.043** | 67 | **0.016** | 66 |
+| **ASAph, with cocycles** | 0.050 | 69 | 0.016 | 67 |
+| canns-lib of 12-22, 16 threads | 1.30 | 105 | 0.037 | – |
+| giotto-ph, 16 threads | 6.25 | 366 | 0.601 | – |
+| RedZeD, a program with its own clock | 16.8 | 135 | 0.068 | 13 |
+| GUDHI | 41.0 | 307 | 0.438 | – |
+| ripser.py 0.7.1 | 58.4 | 349 | 0.546 | – |
+
+PCPH, ripser-forest and RedZeD compute modulo 2 and give no cocycles, though PCPH
+can write a representative cycle for each bar of dimension 1. ASAph and the
+others ran modulo 47. "canns-lib of 12-22" is a state after 0.12.0 that has not
+been released. The megabytes from Python include Python itself, about 45 MB; a
+dash means that the memory of a single matrix was not measured.
+
+In dimension 2 ASAph is the fastest of the engines measured on each of the 60
+matrices. It is not the fastest everywhere. In dimension 1 the three newest
+engines are close together, and with many points PCPH needs less time than ASAph:
+11 to 16 % less on samples of 2,400 to 12,000 points from one recording. On
+purely random distances ripser-forest is far ahead in both dimensions.
+[benchmarks/README.md](benchmarks/README.md) has all tables, the losses and how
+it was measured, `benchmarks/results.csv` every matrix.
+
+## Why it is fast
+
+Edges are added from the shortest to the longest. In the median of the 60
+matrices for dimension 2, no components join, no loop or cavity opens and no loop
+ends at 99.5 % of them, and the points joined to both ends of the edge show it.
+ASAph asks this first, for the whole edge at once, by operations on rows of bits.
+96 % of half a million edges are finished with it, at 51 ns each (an informal
+time). The others are settled from the common neighbours too, for all open classes
+together. So only a small part of the 100 million triangles and 13 billion
+tetrahedra of such a matrix is ever looked at one by one.
+
+PCPH had this shortcut before, and Perseus a narrower form of it. In dimension 2
+ASAph is about three times faster than PCPH because each edge costs less, whether
+it is passed over or not, and because reading and sorting take less.
+
+[docs/WHY_FAST.md](docs/WHY_FAST.md) has the measurements,
+[docs/METHOD.md](docs/METHOD.md) the method.
+
+## Are the results right?
+
+Nothing in this engine is approximate. The build of this repository was compared
+with others, bar by bar and, where the other program gives them, cocycle by
+cocycle; there was no difference:
+
+| Compared with | Inputs |
+|---|---|
+| canns-lib 0.12.0, bars and cocycles bit for bit | 159 runs on real matrices |
+| its own column reduction, bit for bit | 122,805 random inputs, 448 at the limits of the method, 44 real matrices in dimension 2 |
+| a reduction written from the textbook | 163,015 small inputs |
+| GUDHI | 1,393 inputs |
+| PCPH and ripser-forest, modulo 2 | the 539 comparisons of the timing, on 525 matrices |
+
+These comparisons were made before the project got its name; since then only
+names have changed. The renamed build was compared with the one before it, byte
+for byte, on 13,728 random inputs with the switches below in 13 settings, and in
+2,000 calls on the 500 matrices of the timing: no difference. `cargo test` and
+`pytest` pass.
+
+Not checked: the engine has not been run on an Apple processor. The path that it
+takes there was tried on the timing machine, on 47,397 random inputs and 126
+real matrices, without a difference.
 
 ## Build
 
-Rust and [maturin](https://www.maturin.rs) are needed.
+Rust 1.87, Python 3.11 or newer and [maturin](https://www.maturin.rs) are needed.
 
 ```bash
 pip install maturin
 maturin develop --release          # the Python package, into the active environment
-cargo build --release              # the program target/release/edgewise
+cargo build --release              # the program target/release/asaph
 ```
 
 ## Python
 
 ```python
 import numpy as np
-from edgewise import ripser
+from asaph import ripser
 
 angles = np.random.default_rng(0).uniform(0, 2 * np.pi, 200)
 points = np.c_[np.cos(angles), np.sin(angles)]
@@ -54,7 +138,7 @@ documentation of the crate has an example. The program reads the lower triangle
 of a distance matrix as little-endian float32 and prints one line per bar:
 
 ```bash
-edgewise --dim 2 --modulus 47 matrix.bin
+target/release/asaph --dim 2 --modulus 47 matrix.bin
 ```
 
 ## Tests
@@ -71,25 +155,25 @@ change that alters a bar or a cocycle, or their order, is a bug.
 ## Switches
 
 Environment variables for tests and measurements, read at every call. None of
-them changes a bar. `EDGEWISE_NO_AUTO_SPARSE` can change `num_edges` and the
+them changes a bar. `ASAPH_NO_AUTO_SPARSE` can change `num_edges` and the
 cocycles, the others change neither.
 
 | Variable | Effect |
 |---|---|
-| `EDGEWISE_STATS=1` | say on stderr which way was taken, with counts |
-| `EDGEWISE_ONE_PASS_H1=0` | everything by columns |
-| `EDGEWISE_ONE_PASS_H2=0` | dimension 2 by columns |
-| `EDGEWISE_ONE_PASS_H2=1` | dimension 2 in one pass also with many equal lengths |
-| `EDGEWISE_STARS_SLOW=1` | list every star that is not passed over |
-| `EDGEWISE_NO_AUTO_SPARSE=1` | keep pairs at distance infinity in the matrix |
+| `ASAPH_STATS=1` | say on stderr which way was taken, with counts |
+| `ASAPH_ONE_PASS_H1=0` | everything by columns |
+| `ASAPH_ONE_PASS_H2=0` | dimension 2 by columns |
+| `ASAPH_ONE_PASS_H2=1` | dimension 2 in one pass also with many equal lengths |
+| `ASAPH_STARS_SLOW=1` | list every star that is not passed over |
+| `ASAPH_NO_AUTO_SPARSE=1` | keep pairs at distance infinity in the matrix |
 
-For the column reduction: `EDGEWISE_SWEEP_AT` (16), `EDGEWISE_BUCKET_QUEUE`
-(1), `EDGEWISE_BUCKET_AT` (262144), `EDGEWISE_BUCKETS` (8192),
-`EDGEWISE_DIAMETER_TABLE` (1), `EDGEWISE_FILTER_APPARENT` (1),
-`EDGEWISE_EDGE_FILTER` (1), `EDGEWISE_COFACET_EARLY_EXIT` and
-`EDGEWISE_APPARENT` (both decided from the input), `EDGEWISE_APPARENT_CHUNK`
-(65536), `EDGEWISE_APPARENT_PAR` (1), `EDGEWISE_ROW_READS` (1) and
-`EDGEWISE_BLOCK_SCAN` (1, read once per process).
+For the column reduction: `ASAPH_SWEEP_AT` (16), `ASAPH_BUCKET_QUEUE`
+(1), `ASAPH_BUCKET_AT` (262144), `ASAPH_BUCKETS` (8192),
+`ASAPH_DIAMETER_TABLE` (1), `ASAPH_FILTER_APPARENT` (1),
+`ASAPH_EDGE_FILTER` (1), `ASAPH_COFACET_EARLY_EXIT` and
+`ASAPH_APPARENT` (both decided from the input), `ASAPH_APPARENT_CHUNK`
+(65536), `ASAPH_APPARENT_PAR` (1), `ASAPH_ROW_READS` (1) and
+`ASAPH_BLOCK_SCAN` (1, read once per process).
 
 The pass over the edges is one thread. The column reduction uses as many as
 `RAYON_NUM_THREADS` allows.
@@ -106,6 +190,8 @@ informal look that took 4 to 16 % off the time, most on large inputs.
   dimension 2 goes by columns too, and with very many of them dimension 1.
 - Purely random distance matrices are slow: thousands of classes are open at
   the same time.
+- Many points around one large cavity are slow too: 2,400 points on a sphere take
+  10.6 s, as many in a ball 0.16 s (informal times).
 - The highest prime is 251. With more than 16 points the highest dimension is
   15.
 
@@ -117,7 +203,7 @@ informal look that took 4 to 16 % off the time, most on large inputs.
 | `src/engine/reduction.rs`, `assembly.rs`, `apparent.rs`, `sweep.rs`, `store.rs` | the column reduction |
 | `src/engine/algorithm.rs` | dimension 0 and the choice between the two |
 | `src/matrix`, `src/types`, `src/utils` | matrices and cofacets; words of the engine; arithmetic |
-| `src/python.rs`, `python/edgewise` | the Python package |
+| `src/python.rs`, `python/asaph` | the Python package |
 | `src/main.rs` | the program |
 | `benchmarks` | timings and the scripts that made them |
 

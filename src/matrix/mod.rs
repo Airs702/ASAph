@@ -65,7 +65,7 @@ pub trait DistanceMatrix: Sync {
 const CUT_SHORT_FROM: f64 = 0.7;
 
 fn cuts_short_at(share: f64) -> bool {
-    crate::switches::forced("EDGEWISE_COFACET_EARLY_EXIT").unwrap_or(share >= CUT_SHORT_FROM)
+    crate::switches::forced("ASAPH_COFACET_EARLY_EXIT").unwrap_or(share >= CUT_SHORT_FROM)
 }
 
 /// A negative length no larger than this share of the longest one is a rounding

@@ -1,7 +1,7 @@
 // Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
 
-//! The Python module `edgewise._core`. What callers see is in
-//! python/edgewise/__init__.py, which checks and converts their arguments.
+//! The Python module `asaph._core`. What callers see is in
+//! python/asaph/__init__.py, which checks and converts their arguments.
 
 // one argument per option of the Python function
 #![allow(clippy::too_many_arguments)]
