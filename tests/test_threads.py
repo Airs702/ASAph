@@ -69,6 +69,17 @@ def test_callback(columns, fails, monkeypatch):
     assert events[-1][0] == events[-1][1] and events[-1][2].startswith("Completed")
 
 
+def test_dimensions_without_work_are_not_reported():
+    triangle = np.ones((3, 3)) - np.eye(3)
+    events = []
+
+    def tell(*event):
+        events.append(event)
+
+    _core.ripser_square(triangle, 3, np.inf, 47, False, progress_callback=tell)
+    assert events and all(total > 0 for _, total, _ in events)
+
+
 def test_progress_bar(capfd):
     pytest.importorskip("tqdm")
     d = KINDS["sphere"](60, np.random.default_rng(24))

@@ -8,7 +8,7 @@ use crate::types::{DiameterIndexT, IndexT, ShortEdge, ValueT};
 
 /// The copy by rows takes 4 n^2 bytes. Above this size (n = 16,384) there is
 /// none. The edge sweep and the block scan need it; the edge list of a full
-/// matrix that large takes more than it does.
+/// matrix that large takes about as much.
 const ROW_COPY_MAX_BYTES: usize = 1 << 30;
 
 /// The distances of the pairs, as the lower triangle row by row: (1, 0),
@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(rounded.distances(), [1.0, 0.0, 0.0]);
     }
 
-    /// The three lists of edges are one list.
+    /// Both lists of edges are one list.
     #[test]
     fn edges_come_in_filtration_order() {
         let lengths = vec![3.0, 1.0, 2.0, 1.0, f32::INFINITY, 2.0];

@@ -422,7 +422,7 @@ impl<M: DistanceMatrix> Ripser<M> {
                 let route = if in_one_pass { "one pass" } else { "columns" };
                 eprintln!(
                     "edgewise: dimension {dim} by {route}, {} columns, {} bars",
-                    columns.len(),
+                    self.stored_columns,
                     bars.len() / 2
                 );
             }
@@ -510,8 +510,8 @@ mod sparse_representation_tests {
     /// dense.
     #[test]
     fn dense_matrix_with_an_artificial_cap_stays_dense() {
-        let t = 200.287_496_5_f32;
-        let cap = 401.574_993_1_f32;
+        let t = 200.287_49_f32;
+        let cap = 401.574_98_f32;
         assert!(!use_sparse_representation(t, cap, false));
     }
 
@@ -519,8 +519,8 @@ mod sparse_representation_tests {
     /// largest finite distance, still takes the sparse path.
     #[test]
     fn matrix_with_missing_pairs_takes_the_sparse_path() {
-        let t = 200.287_496_5_f32;
-        let cap = 401.574_993_1_f32;
+        let t = 200.287_49_f32;
+        let cap = 401.574_98_f32;
         assert!(use_sparse_representation(t, cap, true));
     }
 
@@ -528,7 +528,7 @@ mod sparse_representation_tests {
     /// sparse representation, whatever the matrix looks like.
     #[test]
     fn threshold_at_or_above_max_finite_stays_dense() {
-        let t = 200.287_496_5_f32;
+        let t = 200.287_49_f32;
         assert!(!use_sparse_representation(t, t, true));
         assert!(!use_sparse_representation(t, t, false));
         assert!(!use_sparse_representation(500.0, t, true));

@@ -1159,7 +1159,7 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
                 done.counts
             );
         }
-        if let Some(tell) = progress {
+        if let Some(tell) = progress.filter(|_| !columns.is_empty()) {
             tell(columns.len(), columns.len(), "Completed H1 computation");
         }
         true

@@ -2113,6 +2113,7 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         let slow = !first_only && switches::forced("EDGEWISE_STARS_SLOW").unwrap_or(false);
         let what = if first_only { "H1" } else { "H1 and H2" };
         let total = self.sorted_edges.as_ref().map_or(0, |e| e.len());
+        let progress = progress.filter(|_| total > 0);
         let report = |done: usize, message: String| {
             if let Some(progress) = progress {
                 progress(done, total, &message);
@@ -2160,7 +2161,7 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::Ripser;
+    use crate::engine::algorithm::Ripser;
     use crate::matrix::DenseDistanceMatrix;
     use crate::testing::bits;
     use crate::types::CoefficientT;

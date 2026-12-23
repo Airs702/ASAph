@@ -16,6 +16,10 @@ New since 0.12.0:
   moduli are refused.
 - Negative lengths and pairs with two lengths are refused; -0.0 and rounding
   errors of zero count as zero.
+- With more than 16 points `maxdim` is at most 15. 0.12.0 went on until it met a
+  simplex of more than 16 points, and failed there.
+- `thresh=-inf` leaves out every edge. 0.12.0 took it for no threshold if many
+  pairs were at distance infinity.
 - A command line program.
 
 Left out: the lock-free and sharded reductions, the GPU pass, the allocators,

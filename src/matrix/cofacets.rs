@@ -128,7 +128,8 @@ fn cofacet_coefficient(k: IndexT, base: CoefficientT, modulus: CoefficientT) -> 
 /// caller keeps a cofacet only when its diameter is up to the threshold, and
 /// the diameter is no less than what has been read, so the rest cannot change
 /// the answer. What is returned then is only a part of the maximum, but above
-/// the threshold already, and nobody keeps it.
+/// the threshold already, and nobody keeps it. Under an infinite threshold it
+/// stops at an infinite length, which is the maximum itself.
 #[inline(always)]
 fn running_max(
     mut diameter: ValueT,
@@ -304,7 +305,7 @@ impl<'a, M: DistanceMatrix> Cofacets<'a, M> {
         if self.rows.is_empty() || self.v < 0 || own.is_nan() || !block_scan_requested() {
             while self.has_next(true) {
                 let cofacet = self.next();
-                if cofacet.get_diameter() <= threshold && !f(cofacet, self.v + 1) {
+                if cofacet.get_diameter() <= threshold && !f(cofacet, self.last_vertex()) {
                     return;
                 }
             }

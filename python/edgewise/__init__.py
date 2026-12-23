@@ -45,11 +45,12 @@ def ripser(
     Parameters
     ----------
     X : array (n_samples, n_features), or a distance matrix, dense or sparse
-        Of a distance matrix only the entries above the diagonal are read. A
-        pair that a sparse matrix does not list is never joined, and neither
-        is one at distance infinity. Distances must be nonnegative; a negative
-        one is refused unless it is a rounding error of zero. They are
-        compared as float32.
+        Of a distance matrix only the entries above the diagonal are read, and
+        of a sparse one the diagonal too: the births of the points. A pair that
+        a sparse matrix does not list is never joined, and neither is one at
+        distance infinity. A negative distance is refused, unless it is a
+        rounding error of zero or a sparse matrix is taken with maxdim=0.
+        Distances are compared as float32.
     maxdim : int
         The highest dimension wanted.
     thresh : float

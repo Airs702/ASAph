@@ -34,6 +34,9 @@ impl SparseDistanceMatrix {
                 }
             }
         }
+        for list in &mut neighbors {
+            list.shrink_to_fit();
+        }
         Self {
             neighbors,
             vertex_births: vec![0.0; n],

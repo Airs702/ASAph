@@ -14,7 +14,7 @@ COLUMNS = {"EDGEWISE_ONE_PASS_H1": "0"}
 NO_SWEEP = {**COLUMNS, "EDGEWISE_SWEEP_AT": "1000000000"}
 SHORT_QUEUES = {"EDGEWISE_BUCKET_AT": "2", "EDGEWISE_BUCKETS": "8"}
 
-# switches, and what is found on stderr when they are heard
+# switches, and what stderr says of the route they lead to
 ROUTES = {
     "H1 in one pass, H2 by columns": ({"EDGEWISE_ONE_PASS_H2": "0"}, "COLUMNSTATS dim=2"),
     "one pass, equal lengths too": ({"EDGEWISE_ONE_PASS_H2": "1"}, "STARSTATS"),
@@ -80,8 +80,8 @@ def test_routes_agree(route, prime, monkeypatch, capfd):
                     got = everything(ripser(x, distance_matrix=True, **how))
                 assert got == want, (name, how)
                 heard += bool(re.search(sign, capfd.readouterr().err))
-    # large primes always go by columns
-    assert heard or (prime == 251 and sign == "STARSTATS")
+    # large primes always go by columns, and are not swept
+    assert heard or (prime == 251 and sign in ("STARSTATS", "swept_columns=[1-9]"))
 
 
 @pytest.mark.parametrize("prime", [2, 3, 127])
@@ -91,6 +91,7 @@ def test_the_default_agrees_with_the_columns(prime, monkeypatch, capfd):
     for name, x, thresh in inputs(12, (5, 12, 30, 70)):
         for maxdim in (1, 2, 3)[: 3 if x.shape[0] < 30 else 2]:
             how = dict(maxdim=maxdim, coeff=prime, thresh=thresh, do_cocycles=True)
+            capfd.readouterr()
             got = ripser(x, distance_matrix=True, **how)
             err = capfd.readouterr().err
             for route in routes:

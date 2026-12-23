@@ -493,12 +493,13 @@ impl CoboundaryHeap {
     }
 
     /// Switches the diameter table on or off for this heap.
+    #[cfg(test)]
     pub fn set_table(&mut self, on: bool) {
         self.table.on = on;
     }
 
     /// Entries held, in the heap and in the buckets.
-    #[inline(always)]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.data.len() + self.far.as_ref().map_or(0, |far| far.len) + self.table.count
     }

@@ -1,8 +1,7 @@
 //! Switches read from the environment.
 //!
 //! Every fast path has one, so that two routes to the same answer can be
-//! compared without building twice. None of them changes a result. README.md
-//! lists them.
+//! compared without building twice. README.md lists them.
 
 /// What the variable asks for: `Some(true)`, `Some(false)`, or `None` when it
 /// is not set or says something else, so that a typing error keeps the default.

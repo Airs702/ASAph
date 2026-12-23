@@ -90,7 +90,12 @@ def test_cocycles_are_a_basis_as_long_as_their_bars_last(kind, prime):
 
 
 def test_they_agree_with_ripser_py():
-    """Bar by bar the same simplices and coefficients, in dimension 1 and 2."""
+    """Bar by bar the same simplices and coefficients, in dimension 1 and 2.
+    The vertices of a triangle come in the opposite order."""
+
+    def coefficients(cocycle):
+        return {tuple(sorted(vertices)): x for *vertices, x in cocycle.tolist()}
+
     reference = pytest.importorskip("ripser").ripser
     rng = np.random.default_rng(6)
     seen = 0
@@ -101,7 +106,7 @@ def test_they_agree_with_ripser_py():
         for dim in (1, 2):
             np.testing.assert_array_equal(got["dgms"][dim], want["dgms"][dim])
             for a, b in zip(got["cocycles"][dim], want["cocycles"][dim]):
-                assert as_values(a, 47) == as_values(b, 47)
+                assert coefficients(a) == coefficients(b)
                 seen += 1
     assert seen > 50
 

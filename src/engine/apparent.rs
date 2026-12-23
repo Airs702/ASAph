@@ -150,7 +150,7 @@ impl<'a, M: DistanceMatrix> ApparentOracle<'a, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::Ripser;
+    use crate::engine::algorithm::Ripser;
     use crate::matrix::{DenseDistanceMatrix, SparseDistanceMatrix};
     use crate::testing::{bits, random_matrix, simplex};
     use rand::{rngs::StdRng, Rng, SeedableRng};

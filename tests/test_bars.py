@@ -93,7 +93,7 @@ def test_known_shapes():
     assert hollows[0] > 0.6 and hollows[1:].max(initial=0) < 0.3 and loops.max() < 0.5
     # two loops, one hollow
     loops, hollows = longest(torus(400, rng), 2)
-    assert loops[1] > 0.8 and loops[2] < 0.5
+    assert loops[1] > 0.8 and loops[2] < loops[1] / 2
     assert hollows[0] > 0.3 and hollows[1:].max(initial=0) < 0.2
 
 

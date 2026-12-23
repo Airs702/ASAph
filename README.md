@@ -37,12 +37,15 @@ result["cocycles"][1]    # one array per bar: vertices, then the coefficient
 `ripser` takes the arguments of the function of that name in ripser.py and
 returns a dictionary of the same form. What is different:
 
-- The highest prime is 251. `n_perm` is not implemented.
-- Lengths are compared as float32. A negative distance, NaN and a pair with two
-  lengths are refused. A pair at distance infinity is never joined.
-- Of a distance matrix only the entries above the diagonal are read.
-- There is no cocycle in dimension 0.
-- A callback or a progress bar can report how far the run is.
+- `n_perm` is not implemented.
+- Lengths are compared as float32. NaN and a pair with two lengths are refused,
+  and so is a negative distance, unless it is a rounding error of zero or a
+  sparse matrix is taken with `maxdim=0`.
+- Of a distance matrix only the entries above the diagonal are read, and of a
+  sparse one the diagonal too: the births of the points.
+- From dimension 2 on a cocycle lists the vertices of a simplex smallest first;
+  ripser.py lists them largest first.
+- A progress bar can report how far the run is.
 
 ## Rust and the command line
 
@@ -68,7 +71,8 @@ change that alters a bar or a cocycle, or their order, is a bug.
 ## Switches
 
 Environment variables for tests and measurements, read at every call. None of
-them changes a result.
+them changes a bar. `EDGEWISE_NO_AUTO_SPARSE` can change `num_edges` and the
+cocycles, the others change neither.
 
 | Variable | Effect |
 |---|---|
@@ -95,10 +99,11 @@ The pass over the edges is one thread. The column reduction uses as many as
 - Above dimension 2, above the prime 127 and beyond 32,768 points the column
   reduction does the work, and it is much slower.
 - If many edges have the same length, as with rounded or integer distances,
-  dimension 2 goes by columns too.
+  dimension 2 goes by columns too, and with very many of them dimension 1.
 - Purely random distance matrices are slow: thousands of classes are open at
   the same time.
-- The highest dimension is 15.
+- The highest prime is 251. With more than 16 points the highest dimension is
+  15.
 
 ## Where things are
 

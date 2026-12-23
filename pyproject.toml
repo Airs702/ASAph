@@ -14,7 +14,7 @@ dependencies = ["numpy>=1.21", "scipy>=1.7", "scikit-learn>=1.0"]
 
 [project.optional-dependencies]
 progress = ["tqdm"]
-test = ["pytest>=8", "ripser>=0.6.12"]
+test = ["pytest>=8", "ripser>=0.6.12", "tqdm"]
 
 [tool.maturin]
 bindings = "pyo3"

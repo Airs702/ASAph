@@ -19,7 +19,7 @@ pub mod stars;
 pub mod store;
 pub mod sweep;
 
-pub use algorithm::{rips_dense, rips_sparse, Options, Ripser};
+pub use algorithm::{rips_dense, rips_sparse, Options};
 pub use assembly::ColumnAssembler;
 pub use reduction::MatrixReducer;
 

@@ -346,7 +346,7 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
 
     /// The simplices of a column, first to last, each as its vertices and its
     /// coefficient. An edge has its larger vertex first, any other simplex its
-    /// smallest, as in ripser.py.
+    /// smallest.
     fn cocycle(&self, column: &CoboundaryHeap, dim: IndexT) -> Vec<i32> {
         let mut column = column.clone();
         let mut flat = Vec::new();
@@ -390,6 +390,7 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
         apparent_on_the_fly: bool,
     ) {
         let total = columns.len();
+        let progress = progress.filter(|_| total > 0);
         let started = Instant::now();
         let what = format!("Computing H{dim} pairs");
         if let Some(tell) = progress {

@@ -79,6 +79,8 @@ The input goes to the column reduction (`src/engine/reduction.rs`, with
 - a dimension above 2 is wanted (dimension 1 is then still done in one pass),
 - the prime is above 127,
 - there are fewer than 3 or more than 32,768 points,
+- a pair at distance infinity is in the filtration, because the threshold is
+  infinite too,
 - dimension 2 is wanted and equal lengths are the rule: on average more than 16
   edges have the length of an edge,
 - or the triangles and tetrahedra to be listed for equal lengths become too
@@ -87,8 +89,10 @@ The input goes to the column reduction (`src/engine/reduction.rs`, with
 
 The column reduction is that of Ripser: the coboundary matrix, longest simplex
 first, with clearing and with apparent pairs left out. After 16 additions a
-column is finished by the *edge sweep*, which keeps the column but not its
-coboundary and finds the next pivot by walking the edges.
+column of dimension 1 or 2 is finished by the *edge sweep*, which keeps the
+column but not its coboundary and finds the next pivot by walking the edges.
+That needs a dense matrix of at most 16,384 points, a finite threshold and a
+prime up to 127; elsewhere the queue of the coboundary stays.
 
 ## What it costs
 
