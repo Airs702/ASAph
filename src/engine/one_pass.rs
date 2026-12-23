@@ -18,9 +18,9 @@
 //! two integers, and an edge whose ends carry no label is passed over.
 
 use super::reduction::{env_forced, MatrixReducer};
-use crate::ripser::matrix::traits::*;
-use crate::ripser::types::*;
-use crate::ripser::utils::BinomialCoeffTable;
+use crate::matrix::traits::*;
+use crate::types::*;
+use crate::utils::BinomialCoeffTable;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
@@ -909,7 +909,7 @@ impl Walk<'_> {
         let (edges, columns) = (self.edges, self.columns);
         let mut left = columns.len();
         let mut parts = n;
-        let mut sets = crate::ripser::utils::UnionFind::new(n as IndexT);
+        let mut sets = crate::utils::UnionFind::new(n as IndexT);
         let mut class: Vec<ClassEdge> = Vec::new();
         let mut events = Vec::new();
         let mut i = 0;
@@ -1129,7 +1129,7 @@ where
     /// Dimension 1 of the barcode by `one_pass`, where the next dimension needs
     /// its pivots (up to dimension 2 `compute_by_links` comes first); false, with
     /// nothing changed, when it is left to the column reduction, as
-    /// CANNS_RIPSER_ONE_PASS_H1=0 asks for.
+    /// EDGEWISE_ONE_PASS_H1=0 asks for.
     #[allow(clippy::too_many_arguments)]
     pub fn compute_pairs_in_one_pass(
         &self,
@@ -1141,7 +1141,7 @@ where
         all_pivots: bool,
         progress_callback: &Option<pyo3::Py<pyo3::PyAny>>,
     ) -> bool {
-        if !env_forced("CANNS_RIPSER_ONE_PASS_H1").unwrap_or(true) {
+        if !env_forced("EDGEWISE_ONE_PASS_H1").unwrap_or(true) {
             return false;
         }
         let t = std::time::Instant::now();
@@ -1151,7 +1151,7 @@ where
         self.report_one_pass(&mut done, births_and_deaths, cocycles);
         pivot_column_index.reserve(done.pivots.len());
         pivot_column_index.extend(done.pivots.drain(..));
-        if std::env::var("CANNS_RIPSER_STATS").is_ok() {
+        if std::env::var("EDGEWISE_STATS").is_ok() {
             eprintln!(
                 "PASSSTATS dim=1 s={:.3} columns={} {:?}",
                 t.elapsed().as_secs_f64(),
@@ -1172,7 +1172,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ripser::matrix::dense::CompressedDistanceMatrix;
+    use crate::matrix::dense::CompressedDistanceMatrix;
     use rand::{rngs::StdRng, Rng, SeedableRng};
 
     type Flat = (Vec<u32>, Vec<Vec<i32>>, Vec<(IndexT, usize, CoefficientT)>);
@@ -1212,7 +1212,7 @@ mod tests {
                 }
             }
             ShortEdge::sort(&mut edges);
-            let mut sets = crate::ripser::utils::UnionFind::new(n as IndexT);
+            let mut sets = crate::utils::UnionFind::new(n as IndexT);
             let mut columns = Vec::new();
             for e in &edges {
                 let (u, v) = e.ends();

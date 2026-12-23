@@ -1,18 +1,18 @@
-use crate::ripser::matrix::dense::CompressedDistanceMatrix;
-use crate::ripser::matrix::sparse::SparseDistanceMatrix;
-use crate::ripser::matrix::traits::{DistanceMatrix, EdgeProvider, HasCofacets, VertexBirth};
-use crate::ripser::types::{
+use crate::matrix::dense::CompressedDistanceMatrix;
+use crate::matrix::sparse::SparseDistanceMatrix;
+use crate::matrix::traits::{DistanceMatrix, EdgeProvider, HasCofacets, VertexBirth};
+use crate::types::{
     CoefficientT, DiameterEntryT, DiameterIndexT, IndexT, PivotVal, RipsResults, ShortEdge, ValueT,
 };
-use crate::ripser::utils::field::checked_modulus;
-use crate::ripser::utils::{modp, multiplicative_inverse_vector, BinomialCoeffTable};
+use crate::utils::field::checked_modulus;
+use crate::utils::{modp, multiplicative_inverse_vector, BinomialCoeffTable};
 use rustc_hash::FxHashMap;
 
 #[cfg(debug_assertions)]
 use std::time::Duration;
 
 #[cfg(feature = "parallel")]
-use crate::ripser::core::lockfree;
+use crate::engine::lockfree;
 
 fn checked_options(modulus: i32, dim_max: i32, threshold: f32) -> Result<CoefficientT, String> {
     if dim_max < 0 {
@@ -371,7 +371,7 @@ pub struct Ripser<M> {
     pub cocycles_by_dim: Vec<Vec<Vec<i32>>>,
     #[cfg(feature = "parallel")]
     pub lockfree_enabled: bool,
-    /// CANNS_RIPSER_FILTER_APPARENT: do not store the zero-apparent columns of
+    /// EDGEWISE_FILTER_APPARENT: do not store the zero-apparent columns of
     /// the last dimension, find them on the fly from their death side instead.
     pub filter_apparent: bool,
     /// Up to dimension 2: no columns, one pass over the edges where it applies.
@@ -437,7 +437,7 @@ where
             cocycles_by_dim: vec![Vec::new(); (dim_max + 1) as usize],
             #[cfg(feature = "parallel")]
             lockfree_enabled: lockfree_default(),
-            filter_apparent: crate::ripser::core::apparent::filter_apparent_requested(),
+            filter_apparent: crate::engine::apparent::filter_apparent_requested(),
             by_links: true,
             stored_columns: 0,
         })
@@ -478,7 +478,7 @@ where
             cocycles_by_dim: vec![Vec::new(); (dim_max + 1) as usize],
             #[cfg(feature = "parallel")]
             lockfree_enabled: lockfree_default(),
-            filter_apparent: crate::ripser::core::apparent::filter_apparent_requested(),
+            filter_apparent: crate::engine::apparent::filter_apparent_requested(),
             by_links: true,
             stored_columns: 0,
         })
@@ -535,7 +535,7 @@ where
         count: usize,
         at: impl Fn(usize) -> DiameterIndexT,
     ) -> Vec<usize> {
-        let mut dset = crate::ripser::utils::UnionFind::new(self.n);
+        let mut dset = crate::utils::UnionFind::new(self.n);
 
         // Set vertex births
         for i in 0..self.n {
@@ -627,7 +627,7 @@ where
         // index) and reuse for both H0 union-find and the descending-order
         // simplex list, avoiding a second O(E) enumeration and O(E log E) sort.
         // ---------------------------------------------------------------------
-        // PHASE1 SPLIT (measurement only, behind CANNS_RIPSER_STATS).
+        // PHASE1 SPLIT (measurement only, behind EDGEWISE_STATS).
         //
         // `STATS` in reduction.rs accounts for the walk per dimension, but the
         // wall time also contains H0, the edge enumeration, and -- the part we
@@ -638,10 +638,10 @@ where
         // comparing it to theirs.
         //
         // This block changes no algorithm state; it only reads clocks and
-        // /proc, and it is off unless CANNS_RIPSER_STATS is set.
-        let ph_stats = std::env::var("CANNS_RIPSER_STATS").is_ok();
+        // /proc, and it is off unless EDGEWISE_STATS is set.
+        let ph_stats = std::env::var("EDGEWISE_STATS").is_ok();
         if ph_stats {
-            crate::ripser::types::coboundary_heap::reset_bucket_stats();
+            crate::types::coboundary_heap::reset_bucket_stats();
         }
         let rss_kb = || -> u64 {
             let Ok(s) = std::fs::read_to_string("/proc/self/status") else {
@@ -695,7 +695,7 @@ where
             let pairs = (self.n as f64) * (self.n as f64 - 1.0) / 2.0;
             let kept = count as f64;
             let rejected = if pairs > 0.0 { 1.0 - kept / pairs } else { 0.0 };
-            crate::ripser::matrix::dense::set_rejection_fraction(rejected);
+            crate::matrix::dense::set_rejection_fraction(rejected);
         }
 
         // H0: get dim=1 columns_to_reduce (edges that form cycles)
@@ -724,7 +724,7 @@ where
         // have been pushed (`PivotOwner::Apparent`), so the cocycles match.
         let filter_apparent = self.filter_apparent
             && self.ratio >= 1.0
-            && self.dim_max + 2 <= crate::ripser::core::apparent::MAX_V as IndexT;
+            && self.dim_max + 2 <= crate::engine::apparent::MAX_V as IndexT;
         // Assembly time of the dimension about to be reduced.
         let mut dim_assembly_s = 0.0f64;
 
@@ -737,7 +737,7 @@ where
         let lockfree_asked = false;
         let by_links = self.by_links && short.is_some() && !lockfree_asked;
         if by_links && matches!(self.dim_max, 1 | 2) {
-            let mut reducer = crate::ripser::core::MatrixReducer::new(
+            let mut reducer = crate::engine::MatrixReducer::new(
                 &self.dist,
                 self.n,
                 self.threshold,
@@ -781,7 +781,7 @@ where
             if dim == 1 {
                 let t = std::time::Instant::now();
                 let kept = if filter_this_dim && !try_lockfree && short.is_some() {
-                    crate::ripser::core::ColumnAssembler::new(
+                    crate::engine::ColumnAssembler::new(
                         &self.dist,
                         self.n,
                         self.threshold,
@@ -859,7 +859,7 @@ where
                 if filter_this_dim && dim == 1 && !filtered {
                     let t = std::time::Instant::now();
                     self.dist.fill_rows();
-                    crate::ripser::core::ColumnAssembler::new(
+                    crate::engine::ColumnAssembler::new(
                         &self.dist,
                         self.n,
                         self.threshold,
@@ -892,7 +892,7 @@ where
                     if !one_pass {
                         self.dist.fill_rows();
                     }
-                    let mut reducer = crate::ripser::core::MatrixReducer::new(
+                    let mut reducer = crate::engine::MatrixReducer::new(
                         &self.dist,
                         self.n,
                         self.threshold,
@@ -956,7 +956,7 @@ where
             }
 
             // Diagnostic for the pivot-map sizing question. Off unless
-            // CANNS_RIPSER_STATS is set, and when on it costs one extra pass
+            // EDGEWISE_STATS is set, and when on it costs one extra pass
             // over the keys -- which is why it is gated here rather than done
             // unconditionally.
             //
@@ -971,7 +971,7 @@ where
             // `max_key` matters too: the keys are combinatorial simplex indices
             // bounded by C(n, dim+1), so a dense direct-indexed array is viable
             // exactly when max_key is close to the key space size.
-            if std::env::var("CANNS_RIPSER_STATS").is_ok() {
+            if std::env::var("EDGEWISE_STATS").is_ok() {
                 let mut max_key: IndexT = -1;
                 for k in pivot_column_index.keys() {
                     if *k > max_key {
@@ -1003,7 +1003,7 @@ where
                 self.dist.fill_rows();
                 let old_simplices_len = simplices.len();
 
-                let assembler = crate::ripser::core::ColumnAssembler::new(
+                let assembler = crate::engine::ColumnAssembler::new(
                     &self.dist,
                     self.n,
                     self.threshold,
@@ -1032,7 +1032,7 @@ where
                 }
             }
 
-            crate::ripser::core::assembly::report_assembly_stats(dim + 1);
+            crate::engine::assembly::report_assembly_stats(dim + 1);
         }
         if self.verbose {
             eprintln!("DEBUG: compute_barcodes complete");
@@ -1057,9 +1057,9 @@ where
                 !self.dist.rows().is_empty(),
                 std::mem::size_of_val(self.dist.rows()) as f64 / 1048576.0
             );
-            let (splits, refills, refilled) = crate::ripser::types::coboundary_heap::bucket_stats();
-            let at = crate::ripser::types::coboundary_heap::spill_threshold();
-            let (binds, table_pops) = crate::ripser::types::coboundary_heap::table_stats();
+            let (splits, refills, refilled) = crate::types::coboundary_heap::bucket_stats();
+            let at = crate::types::coboundary_heap::spill_threshold();
+            let (binds, table_pops) = crate::types::coboundary_heap::table_stats();
             eprintln!(
                 "QUEUESTATS bucket_queue={} split_at={} splits={splits} refills={refills} refilled_entries={refilled} table_binds={binds} table_pops={table_pops}",
                 at != usize::MAX,
@@ -1069,21 +1069,21 @@ where
         Ok(())
     }
 
-    pub fn into_results(self) -> crate::ripser::types::RipsResults {
+    pub fn into_results(self) -> crate::types::RipsResults {
         let births_and_deaths_by_dim = self
             .births_and_deaths_by_dim
             .iter()
             .map(|dim_data| {
                 dim_data
                     .chunks_exact(2)
-                    .map(|pair| crate::ripser::types::PersistencePair {
+                    .map(|pair| crate::types::PersistencePair {
                         birth: pair[0],
                         death: pair[1],
                     })
                     .collect()
             })
             .collect();
-        crate::ripser::types::RipsResults {
+        crate::types::RipsResults {
             births_and_deaths_by_dim,
             flat_cocycles_by_dim: self.cocycles_by_dim,
             num_edges: 0, // Will be set by caller
@@ -1255,7 +1255,7 @@ where
             }
         }
 
-        if std::env::var("CANNS_RIPSER_DEBUG_LOCKFREE").is_ok() {
+        if std::env::var("EDGEWISE_DEBUG_LOCKFREE").is_ok() {
             let total = reduced_columns.len();
             let emergent_count = emergent_flags.iter().filter(|flag| **flag).count();
             let pivot_count = reduced_columns
@@ -1332,7 +1332,7 @@ where
         dim: IndexT,
         pivot_seed: &FxHashMap<IndexT, PivotVal>,
     ) -> Result<(Vec<(IndexT, PivotVal)>, Vec<ValueT>), String> {
-        let reducer = crate::ripser::core::MatrixReducer::new(
+        let reducer = crate::engine::MatrixReducer::new(
             &self.dist,
             self.n,
             self.threshold,
@@ -1405,7 +1405,7 @@ fn lockfree_default() -> bool {
     // rank sort) instead of the sequential path's lazy, single-pivot scan. The
     // parallel speedup does not come close to recovering that overhead. Kept
     // behind an opt-in env flag only; not recommended for real use.
-    std::env::var("CANNS_RIPSER_USE_LOCKFREE")
+    std::env::var("EDGEWISE_USE_LOCKFREE")
         .map(|v| {
             matches!(
                 v.trim(),
@@ -1422,7 +1422,7 @@ fn lockfree_default() -> bool {
 
 #[cfg(feature = "parallel")]
 fn should_verify_lockfree() -> bool {
-    if let Ok(value) = std::env::var("CANNS_RIPSER_LOCKFREE_VERIFY") {
+    if let Ok(value) = std::env::var("EDGEWISE_LOCKFREE_VERIFY") {
         matches!(
             value.trim(),
             "1" | "true" | "TRUE" | "True" | "yes" | "YES" | "Yes"

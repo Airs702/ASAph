@@ -1,10 +1,10 @@
-use crate::ripser::matrix::traits::{
+use crate::matrix::traits::{
     CofacetEnumerator, DistanceMatrix, EdgeProvider, HasCofacets, IndexableMatrix, VertexBirth,
 };
-use crate::ripser::types::{
+use crate::types::{
     CoefficientT, DiameterEntryT, DiameterIndexT, IndexT, ShortEdge, ValueT,
 };
-use crate::ripser::utils::{modp, BinomialCoeffTable};
+use crate::utils::{modp, BinomialCoeffTable};
 use std::sync::OnceLock;
 
 /// How the cofacet enumerator may stop reading distances as soon as the
@@ -80,13 +80,13 @@ pub fn set_rejection_fraction(fraction: f64) {
 
 /// Whether the early exit may stop reading distances early.
 ///
-/// `CANNS_RIPSER_COFACET_EARLY_EXIT=0` restores the old behaviour of paying
+/// `EDGEWISE_COFACET_EARLY_EXIT=0` restores the old behaviour of paying
 /// all `dim + 1` distance reads for every candidate; `=1` forces the early
 /// exit on whatever the data says, which is what the A/B table measures.
 /// With neither, the data decides.
 fn early_exit_allowed() -> bool {
     static MODE: OnceLock<EarlyExitMode> = OnceLock::new();
-    let mode = *MODE.get_or_init(|| match std::env::var("CANNS_RIPSER_COFACET_EARLY_EXIT") {
+    let mode = *MODE.get_or_init(|| match std::env::var("EDGEWISE_COFACET_EARLY_EXIT") {
         Ok(v) => match v.trim() {
             "0" | "false" | "False" | "no" | "No" | "off" | "OFF" => EarlyExitMode::ForcedOff,
             "1" | "true" | "True" | "yes" | "Yes" | "on" | "ON" => EarlyExitMode::ForcedOn,
@@ -106,10 +106,10 @@ fn early_exit_allowed() -> bool {
 
 // Note: Removed ripser compatibility traits since we're eliminating ripser_old
 
-/// On by default. `CANNS_RIPSER_ROW_READS=0` keeps the matrix compressed only,
+/// On by default. `EDGEWISE_ROW_READS=0` keeps the matrix compressed only,
 /// so the cofacet enumerator reads through `get` as before (kept for A/B checks).
 pub fn row_reads_requested() -> bool {
-    crate::ripser::core::reduction::env_forced("CANNS_RIPSER_ROW_READS").unwrap_or(true)
+    crate::engine::reduction::env_forced("EDGEWISE_ROW_READS").unwrap_or(true)
 }
 
 /// The row-major copy takes 4 n^2 bytes. Above this size (n = 16,384) the
@@ -135,12 +135,12 @@ fn full_rows(distances: &[f32], size: usize) -> Vec<f32> {
     rows
 }
 
-/// On by default. `CANNS_RIPSER_BLOCK_SCAN=0` makes `for_each_under` test one
+/// On by default. `EDGEWISE_BLOCK_SCAN=0` makes `for_each_under` test one
 /// candidate at a time, as before (kept for A/B checks).
 pub fn block_scan_requested() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        crate::ripser::core::reduction::env_forced("CANNS_RIPSER_BLOCK_SCAN").unwrap_or(true)
+        crate::engine::reduction::env_forced("EDGEWISE_BLOCK_SCAN").unwrap_or(true)
     })
 }
 
@@ -997,7 +997,7 @@ impl<const LOWER: bool> HasCofacets for CompressedDistanceMatrix<LOWER> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ripser::core::assembly::allocation_assembly_tests::random_matrix;
+    use crate::engine::assembly::allocation_assembly_tests::random_matrix;
     use rand::{rngs::StdRng, SeedableRng};
 
     /// Everything an enumerator yields: how many candidates, and the accepted
@@ -1029,7 +1029,7 @@ mod tests {
     /// the cofacet's index under `simplex_index`, for edges and triangles.
     #[test]
     fn cofacets_name_their_new_vertex() {
-        use crate::ripser::types::coboundary_heap::simplex_index;
+        use crate::types::coboundary_heap::simplex_index;
         let mut rng = StdRng::seed_from_u64(7);
         let mut checked = 0usize;
         for n in [5usize, 6, 33, 70] {

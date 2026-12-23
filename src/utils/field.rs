@@ -1,4 +1,4 @@
-use crate::ripser::types::CoefficientT;
+use crate::types::CoefficientT;
 
 // Modulo operations
 #[allow(dead_code)]

@@ -166,7 +166,7 @@ impl PartialOrd for DiameterEntryT {
 // opt-OUT now). The two heaps are verified to yield the SAME pop order by
 // `coboundary_heap::pop_order_matches_binary_heap`.
 #[cfg(not(feature = "binary-heap"))]
-pub type WorkingT = crate::ripser::types::coboundary_heap::CoboundaryHeap;
+pub type WorkingT = crate::types::coboundary_heap::CoboundaryHeap;
 #[cfg(feature = "binary-heap")]
 pub type WorkingT = std::collections::BinaryHeap<DiameterEntryT>;
 

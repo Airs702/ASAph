@@ -1,9 +1,9 @@
-use crate::ripser::matrix::dense::{longest_finite, negative_lengths_are_rounding};
-use crate::ripser::matrix::traits::{DistanceMatrix, EdgeProvider, HasCofacets, VertexBirth};
-use crate::ripser::types::{
+use crate::matrix::dense::{longest_finite, negative_lengths_are_rounding};
+use crate::matrix::traits::{DistanceMatrix, EdgeProvider, HasCofacets, VertexBirth};
+use crate::types::{
     CoefficientT, DiameterEntryT, DiameterIndexT, IndexDiameterT, IndexT, ValueT,
 };
-use crate::ripser::utils::BinomialCoeffTable;
+use crate::utils::BinomialCoeffTable;
 #[cfg(feature = "parallel")]
 use rayon::prelude::ParallelSliceMut;
 
@@ -522,7 +522,7 @@ impl EdgeProvider for SparseDistanceMatrix {
 
 impl HasCofacets for SparseDistanceMatrix {
     // Reuse the dense enumerator: cofacet enumeration only needs distance access.
-    type Enumerator<'a> = crate::ripser::matrix::dense::SimplexCoboundaryEnumerator<'a, Self>;
+    type Enumerator<'a> = crate::matrix::dense::SimplexCoboundaryEnumerator<'a, Self>;
 
     fn cofacet_enumerator<'a>(
         &'a self,
@@ -533,7 +533,7 @@ impl HasCofacets for SparseDistanceMatrix {
         modulus: CoefficientT,
         threshold: ValueT,
     ) -> Self::Enumerator<'a> {
-        crate::ripser::matrix::dense::SimplexCoboundaryEnumerator::new(
+        crate::matrix::dense::SimplexCoboundaryEnumerator::new(
             simplex,
             dim,
             n,

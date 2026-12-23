@@ -13,8 +13,8 @@
 
 use super::apparent::ApparentOracle;
 use super::reduction::{MatrixReducer, PivotLookup, PivotOwner};
-use crate::ripser::matrix::traits::*;
-use crate::ripser::types::*;
+use crate::matrix::traits::*;
+use crate::types::*;
 use std::collections::BinaryHeap;
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ use std::sync::Arc;
 /// whole stored column, each simplex of it with about n cofacets to queue, so
 /// a column changes over early.
 pub fn sweep_at() -> u64 {
-    std::env::var("CANNS_RIPSER_SWEEP_AT")
+    std::env::var("EDGEWISE_SWEEP_AT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(16)
@@ -221,7 +221,7 @@ pub struct Column<'a, 'b> {
     pub lookup: &'a PivotLookup<'b>,
     pub before: usize,
     pub apparent: bool,
-    pub store: &'a crate::ripser::core::reduction::StoreT,
+    pub store: &'a crate::engine::reduction::StoreT,
     pub columns: &'a [DiameterIndexT],
     pub reduction: &'a mut WorkingT,
     pub rounds: u64,

@@ -1,5 +1,5 @@
-use crate::ripser::types::{DiameterEntryT, DiameterIndexT, IndexT, ShortEdge, ValueT};
-use crate::ripser::utils::BinomialCoeffTable;
+use crate::types::{DiameterEntryT, DiameterIndexT, IndexT, ShortEdge, ValueT};
+use crate::utils::BinomialCoeffTable;
 
 // Trait for basic matrix access
 pub trait IndexableMatrix {
@@ -112,8 +112,8 @@ pub trait HasCofacets: DistanceMatrix {
         dim: IndexT,
         n: IndexT,
         binomial_coeff: &'a BinomialCoeffTable,
-        modulus: crate::ripser::types::CoefficientT,
-        threshold: crate::ripser::types::ValueT,
+        modulus: crate::types::CoefficientT,
+        threshold: crate::types::ValueT,
     ) -> Self::Enumerator<'a>;
 
     // Boxed variant for dynamic callers (parallel assembly). Defaults to boxing
@@ -124,8 +124,8 @@ pub trait HasCofacets: DistanceMatrix {
         dim: IndexT,
         n: IndexT,
         binomial_coeff: &'a BinomialCoeffTable,
-        modulus: crate::ripser::types::CoefficientT,
-        threshold: crate::ripser::types::ValueT,
+        modulus: crate::types::CoefficientT,
+        threshold: crate::types::ValueT,
     ) -> Box<dyn CofacetEnumerator + 'a>
     where
         Self: Sized,
@@ -187,8 +187,8 @@ impl<T: HasCofacets> HasCofacets for &T {
         dim: IndexT,
         n: IndexT,
         binomial_coeff: &'a BinomialCoeffTable,
-        modulus: crate::ripser::types::CoefficientT,
-        threshold: crate::ripser::types::ValueT,
+        modulus: crate::types::CoefficientT,
+        threshold: crate::types::ValueT,
     ) -> T::Enumerator<'a> {
         (**self).cofacet_enumerator(simplex, dim, n, binomial_coeff, modulus, threshold)
     }

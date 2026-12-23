@@ -1,10 +1,10 @@
-use crate::ripser::core::apparent::ApparentOracle;
-use crate::ripser::matrix::dense::get_max_vertex;
-use crate::ripser::matrix::traits::{DistanceMatrix, EdgeProvider, HasCofacets, VertexBirth};
-use crate::ripser::types::{
+use crate::engine::apparent::ApparentOracle;
+use crate::matrix::dense::get_max_vertex;
+use crate::matrix::traits::{DistanceMatrix, EdgeProvider, HasCofacets, VertexBirth};
+use crate::types::{
     CoefficientT, DiameterEntryT, DiameterIndexT, IndexT, PivotVal, ShortEdge, ValueT,
 };
-use crate::ripser::utils::BinomialCoeffTable;
+use crate::utils::BinomialCoeffTable;
 use rustc_hash::FxHashMap;
 
 #[cfg(feature = "parallel")]
@@ -42,10 +42,10 @@ pub mod assembly_stats {
     pub fn count_cofacet_visit() {}
 }
 
-/// One line per dimension when CANNS_RIPSER_STATS is set.
+/// One line per dimension when EDGEWISE_STATS is set.
 pub fn report_assembly_stats(dim: IndexT) {
     #[cfg(feature = "apparent-stats")]
-    if std::env::var("CANNS_RIPSER_STATS").is_ok() {
+    if std::env::var("EDGEWISE_STATS").is_ok() {
         use std::sync::atomic::Ordering;
         eprintln!(
             "ASSEMBLYSTATS dim={dim} membership_calls={} cofacet_visits={}",
@@ -57,10 +57,10 @@ pub fn report_assembly_stats(dim: IndexT) {
     let _ = dim;
 }
 
-/// On by default. `CANNS_RIPSER_EDGE_FILTER=0` sends the last dimension's
+/// On by default. `EDGEWISE_EDGE_FILTER=0` sends the last dimension's
 /// triangles back through the per-triangle assembly (kept for A/B checks).
 pub fn edge_filter_requested() -> bool {
-    super::reduction::env_forced("CANNS_RIPSER_EDGE_FILTER").unwrap_or(true)
+    super::reduction::env_forced("EDGEWISE_EDGE_FILTER").unwrap_or(true)
 }
 
 /// The edge filter keeps one row of n bits per vertex. Above this size
@@ -78,7 +78,7 @@ where
     pub binomial_coeff: BinomialCoeffTable,
     pub modulus: CoefficientT,
     pub verbose: bool,
-    /// CANNS_RIPSER_EDGE_FILTER: assemble the triangles of a filtered last
+    /// EDGEWISE_EDGE_FILTER: assemble the triangles of a filtered last
     /// dimension edge by edge (`assemble_triangles_by_longest_edge`).
     pub edge_filter: bool,
 }
@@ -356,7 +356,7 @@ where
             tied_edges += tied_e;
             tied_triangles += tied_t;
         }
-        if std::env::var("CANNS_RIPSER_STATS").is_ok() {
+        if std::env::var("EDGEWISE_STATS").is_ok() {
             eprintln!(
                 "EDGESTATS dim=2 edges={} pieces={} tied_edges={tied_edges} \
                  tied_triangles={tied_triangles} stored_columns={} s={:.3}",
@@ -615,10 +615,10 @@ where
                 // directly. Timed separately because it is a prime suspect
                 // for the assembly gap.
                 let t_densify = std::time::Instant::now();
-                let dense = crate::ripser::gpu::densify(&self.dist, self.n);
+                let dense = crate::gpu::densify(&self.dist, self.n);
                 let t_densify = t_densify.elapsed().as_secs_f64();
                 let t0 = std::time::Instant::now();
-                match crate::ripser::gpu_assembly::assemble(
+                match crate::gpu_assembly::assemble(
                     &dense,
                     self.n,
                     &self.binomial_coeff,
@@ -635,7 +635,7 @@ where
                         // (diameter DESC, index ASC) order, so the host sort
                         // below would be a 2.43 s no-op.
                         assembled_sorted = sorted_on_gpu;
-                        if std::env::var("CANNS_RIPSER_STATS").is_ok() {
+                        if std::env::var("EDGEWISE_STATS").is_ok() {
                             eprintln!(
                                 "ASSEMBLYGPU dim={dim} cols={} next={} s={:.3} \
                                  pivots_s={:.3} densify_s={:.3} gpu_s={:.3}",
@@ -650,7 +650,7 @@ where
                         assembled_on_gpu = true;
                     }
                     Err(e) => {
-                        if std::env::var("CANNS_RIPSER_STATS").is_ok() {
+                        if std::env::var("EDGEWISE_STATS").is_ok() {
                             eprintln!("ASSEMBLYGPU dim={dim} unavailable: {e}");
                         }
                     }
@@ -822,7 +822,7 @@ where
         // blind to the assembly order. This compares the two orders element
         // by element instead, which is the check that actually constrains the
         // radix sort. Off by default: it clones the column vector twice.
-        if assembled_sorted && std::env::var("CANNS_RIPSER_VERIFY_SORT").is_ok() {
+        if assembled_sorted && std::env::var("EDGEWISE_VERIFY_SORT").is_ok() {
             let t_v = std::time::Instant::now();
             // Host order: sort a copy, then dedup -- exactly what the
             // non-GPU path does.
@@ -870,7 +870,7 @@ where
         let t_dedup = std::time::Instant::now();
         columns_to_reduce.dedup_by(|a, b| a.get_index() == b.get_index());
         let t_deduped = t_dedup.elapsed().as_secs_f64();
-        if std::env::var("CANNS_RIPSER_STATS").is_ok() {
+        if std::env::var("EDGEWISE_STATS").is_ok() {
             eprintln!(
                 "ASSEMBLYSORT dim={dim} n={} sorted_on_gpu={} sort_s={:.3} dedup_s={:.3}",
                 columns_to_reduce.len(),
@@ -895,8 +895,8 @@ where
 #[cfg(test)]
 pub(crate) mod allocation_assembly_tests {
     use super::*;
-    use crate::ripser::matrix::dense::CompressedDistanceMatrix;
-    use crate::ripser::matrix::sparse::SparseDistanceMatrix;
+    use crate::matrix::dense::CompressedDistanceMatrix;
+    use crate::matrix::sparse::SparseDistanceMatrix;
     use rand::{rngs::StdRng, Rng, SeedableRng};
 
     // Brute-force clique oracle independent of cofacet enumeration.
@@ -1230,7 +1230,7 @@ pub(crate) mod allocation_assembly_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ripser::matrix::dense::CompressedDistanceMatrix;
+    use crate::matrix::dense::CompressedDistanceMatrix;
     use rand::{rngs::StdRng, Rng, SeedableRng};
 
     /// The bit rows must keep exactly the edges the per-edge test keeps, in the

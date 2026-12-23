@@ -7,16 +7,16 @@
 //! This is the scheme of Ripser 1.2 (`get_zero_apparent_facet` /
 //! `get_zero_apparent_cofacet`) and giotto-ph.
 
-use crate::ripser::matrix::traits::{CofacetEnumerator, DistanceMatrix, HasCofacets};
-use crate::ripser::types::{CoefficientT, DiameterEntryT, IndexT, ValueT};
-use crate::ripser::utils::BinomialCoeffTable;
+use crate::matrix::traits::{CofacetEnumerator, DistanceMatrix, HasCofacets};
+use crate::types::{CoefficientT, DiameterEntryT, IndexT, ValueT};
+use crate::utils::BinomialCoeffTable;
 
 pub(crate) const MAX_V: usize = 16;
 
-/// On by default. `CANNS_RIPSER_FILTER_APPARENT=0` turns the filter off and
+/// On by default. `EDGEWISE_FILTER_APPARENT=0` turns the filter off and
 /// restores the stored-column path (kept for A/B checks).
 pub fn filter_apparent_requested() -> bool {
-    super::reduction::env_forced("CANNS_RIPSER_FILTER_APPARENT").unwrap_or(true)
+    super::reduction::env_forced("EDGEWISE_FILTER_APPARENT").unwrap_or(true)
 }
 
 #[inline]
@@ -172,9 +172,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ripser::core::Ripser;
-    use crate::ripser::matrix::dense::CompressedDistanceMatrix;
-    use crate::ripser::matrix::sparse::SparseDistanceMatrix;
+    use crate::engine::Ripser;
+    use crate::matrix::dense::CompressedDistanceMatrix;
+    use crate::matrix::sparse::SparseDistanceMatrix;
     use rand::{rngs::StdRng, Rng, SeedableRng};
 
     fn matrix(n: usize, kind: u32, rng: &mut StdRng) -> CompressedDistanceMatrix<true> {
@@ -320,8 +320,8 @@ mod tests {
     ) -> Run
     where
         Mx: DistanceMatrix
-            + crate::ripser::matrix::traits::VertexBirth
-            + crate::ripser::matrix::traits::EdgeProvider
+            + crate::matrix::traits::VertexBirth
+            + crate::matrix::traits::EdgeProvider
             + Sync
             + HasCofacets,
     {
@@ -398,7 +398,7 @@ mod tests {
     /// With the variable unset the filter is on.
     #[test]
     fn filter_is_on_by_default() {
-        if std::env::var_os("CANNS_RIPSER_FILTER_APPARENT").is_none() {
+        if std::env::var_os("EDGEWISE_FILTER_APPARENT").is_none() {
             assert!(filter_apparent_requested());
         }
     }

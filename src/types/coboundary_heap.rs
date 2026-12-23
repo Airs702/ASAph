@@ -1,4 +1,4 @@
-use crate::ripser::types::{CoefficientT, DiameterEntryT, EntryT, IndexT, ValueT};
+use crate::types::{CoefficientT, DiameterEntryT, EntryT, IndexT, ValueT};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A binary max-heap whose `pop` uses the CLASSIC top-down sift-down with an
@@ -62,10 +62,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// one plain heap with equal simplices merged, which is what `pop_pivot`
 /// makes of it anyway. Nothing depends on the edge length being unique: an
 /// entry of the same diameter that does not contain e simply stays on the
-/// heap. `CANNS_RIPSER_DIAMETER_TABLE=0` switches the table off.
+/// heap. `EDGEWISE_DIAMETER_TABLE=0` switches the table off.
 ///
-/// Columns below `SPILL_AT` never leave the plain heap. `CANNS_RIPSER_BUCKET_QUEUE=0`
-/// switches the mode off; `CANNS_RIPSER_BUCKET_AT=<entries>` moves the
+/// Columns below `SPILL_AT` never leave the plain heap. `EDGEWISE_BUCKET_QUEUE=0`
+/// switches the mode off; `EDGEWISE_BUCKET_AT=<entries>` moves the
 /// threshold (for experiments).
 #[derive(Debug, Clone)]
 pub struct CoboundaryHeap {
@@ -134,27 +134,27 @@ pub fn bucket_stats() -> (u64, u64, u64) {
 
 /// The split threshold in force: `usize::MAX` when switched off.
 pub fn spill_threshold() -> usize {
-    if crate::ripser::core::reduction::env_forced("CANNS_RIPSER_BUCKET_QUEUE") == Some(false) {
+    if crate::engine::reduction::env_forced("EDGEWISE_BUCKET_QUEUE") == Some(false) {
         return usize::MAX;
     }
-    std::env::var("CANNS_RIPSER_BUCKET_AT")
+    std::env::var("EDGEWISE_BUCKET_AT")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
         .map_or(SPILL_AT, |n| n.max(2))
 }
 
-/// Buckets per split: `BUCKETS`, or `CANNS_RIPSER_BUCKETS=<count>` (for
+/// Buckets per split: `BUCKETS`, or `EDGEWISE_BUCKETS=<count>` (for
 /// experiments).
 fn bucket_count() -> usize {
-    std::env::var("CANNS_RIPSER_BUCKETS")
+    std::env::var("EDGEWISE_BUCKETS")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
         .unwrap_or(BUCKETS)
 }
 
-/// On unless `CANNS_RIPSER_DIAMETER_TABLE=0`.
+/// On unless `EDGEWISE_DIAMETER_TABLE=0`.
 fn table_requested() -> bool {
-    crate::ripser::core::reduction::env_forced("CANNS_RIPSER_DIAMETER_TABLE").unwrap_or(true)
+    crate::engine::reduction::env_forced("EDGEWISE_DIAMETER_TABLE").unwrap_or(true)
 }
 
 /// Largest table, in slots of one byte: C(n, 2) for n = 5,793.
@@ -1061,7 +1061,7 @@ type _Unused = (CoefficientT, IndexT, ValueT);
 #[cfg(test)]
 mod tests {
     use super::CoboundaryHeap;
-    use crate::ripser::types::{DiameterEntryT, IndexT};
+    use crate::types::{DiameterEntryT, IndexT};
     use std::collections::BinaryHeap;
 
     /// The hand-rolled heap must yield the SAME pop order as

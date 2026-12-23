@@ -1,4 +1,4 @@
-use crate::ripser::types::{IndexT, ValueT};
+use crate::types::{IndexT, ValueT};
 
 // Union-Find data structure
 #[derive(Debug, Clone)]

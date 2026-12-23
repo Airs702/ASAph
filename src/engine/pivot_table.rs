@@ -87,7 +87,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::ripser::types::{DiameterEntryT, IndexT, PivotVal};
+use crate::types::{DiameterEntryT, IndexT, PivotVal};
 
 /// Sentinel for an unclaimed slot. `EntryT` reserves -1 for "no entry", so no
 /// real apparent key can collide with it.
@@ -291,7 +291,7 @@ impl ShardedPivotTable {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ripser::types::CoefficientT;
+    use crate::types::CoefficientT;
 
     fn cols(n: usize) -> Vec<DiameterEntryT> {
         (0..n)
@@ -560,7 +560,7 @@ mod tests {
         st.queries += 1;
         // The REAL resolver, not a copy of it: a mirrored copy would let the
         // test keep passing after the implementation drifted.
-        let got = crate::ripser::core::reduction::PivotLookup::new(reference, Some(table))
+        let got = crate::engine::reduction::PivotLookup::new(reference, Some(table))
             .get(key, before);
         let want = reference.get(&key).copied();
         if got.is_some() {

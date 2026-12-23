@@ -43,8 +43,8 @@ use super::one_pass::{
     applies, ClassEdge, Code, Event, Labels, Outcome, Pairs, Rows, Walk, MAX_LISTED, SMALL_CLASS,
 };
 use super::reduction::{env_forced, MatrixReducer};
-use crate::ripser::matrix::traits::*;
-use crate::ripser::types::*;
+use crate::matrix::traits::*;
+use crate::types::*;
 
 /// Points of a triangle, smallest first.
 type Tri = [u16; 3];
@@ -1760,7 +1760,7 @@ impl Walk<'_> {
     ) -> Option<()> {
         let edges = self.edges;
         let mut parts = n;
-        let mut sets = crate::ripser::utils::UnionFind::new(n as IndexT);
+        let mut sets = crate::utils::UnionFind::new(n as IndexT);
         let mut class: Vec<ClassEdge> = Vec::new();
         let mut kinds: Vec<Link> = Vec::new();
         let mut events = Vec::new();
@@ -2092,8 +2092,8 @@ where
 
     /// The barcode up to dimension `top`, 1 or 2, in one pass over the edges;
     /// false, with nothing changed, when it is left to the column reduction.
-    /// CANNS_RIPSER_ONE_PASS_H1=0 asks for that, and CANNS_RIPSER_ONE_PASS_H2=0
-    /// where H2 is wanted; CANNS_RIPSER_ONE_PASS_H2=1 keeps crowded lengths
+    /// EDGEWISE_ONE_PASS_H1=0 asks for that, and EDGEWISE_ONE_PASS_H2=0
+    /// where H2 is wanted; EDGEWISE_ONE_PASS_H2=1 keeps crowded lengths
     /// here.
     pub fn compute_by_links(
         &self,
@@ -2105,11 +2105,11 @@ where
         progress_update_interval: std::time::Duration,
     ) -> bool {
         let first_only = top == 1;
-        let asked = env_forced("CANNS_RIPSER_ONE_PASS_H2").filter(|_| !first_only);
-        if asked == Some(false) || env_forced("CANNS_RIPSER_ONE_PASS_H1") == Some(false) {
+        let asked = env_forced("EDGEWISE_ONE_PASS_H2").filter(|_| !first_only);
+        if asked == Some(false) || env_forced("EDGEWISE_ONE_PASS_H1") == Some(false) {
             return false;
         }
-        let slow = !first_only && env_forced("CANNS_RIPSER_STARS_SLOW").unwrap_or(false);
+        let slow = !first_only && env_forced("EDGEWISE_STARS_SLOW").unwrap_or(false);
         let forced = slow || asked == Some(true);
         let what = if first_only { "H1" } else { "H1 and H2" };
         let total = self.sorted_edges.as_ref().map_or(0, |e| e.len());
@@ -2133,7 +2133,7 @@ where
             .then_some(&mut tell as &mut dyn FnMut(usize));
         let done = self.by_links(first_only, do_cocycles, forced, slow, tell);
         let walked = t.elapsed().as_secs_f64();
-        let stats = std::env::var("CANNS_RIPSER_STATS").is_ok();
+        let stats = std::env::var("EDGEWISE_STATS").is_ok();
         let Some((mut one, two)) = done else {
             if stats {
                 eprintln!("PASSSTATS {what} left to the columns s={walked:.4}");
@@ -2165,9 +2165,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ripser::core::algorithm::Ripser;
-    use crate::ripser::matrix::dense::CompressedDistanceMatrix;
-    use crate::ripser::utils::BinomialCoeffTable;
+    use crate::engine::algorithm::Ripser;
+    use crate::matrix::dense::CompressedDistanceMatrix;
+    use crate::utils::BinomialCoeffTable;
     use rand::{rngs::StdRng, Rng, SeedableRng};
 
     type Flat = (Vec<Vec<u32>>, Vec<Vec<Vec<i32>>>);

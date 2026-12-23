@@ -1,16 +1,16 @@
-use crate::ripser::core::apparent::ApparentOracle;
-use crate::ripser::matrix::sparse::{CompressedSparseMatrix, OptimizedSparseMatrix};
-use crate::ripser::matrix::traits::{
+use crate::engine::apparent::ApparentOracle;
+use crate::matrix::sparse::{CompressedSparseMatrix, OptimizedSparseMatrix};
+use crate::matrix::traits::{
     CofacetEnumerator, DistanceMatrix, EdgeProvider, HasCofacets, VertexBirth,
 };
 #[cfg(feature = "binary-heap")]
-use crate::ripser::types::coboundary_heap::QueueExt;
-use crate::ripser::types::{
+use crate::types::coboundary_heap::QueueExt;
+use crate::types::{
     CoefficientT, DiameterEntryT, DiameterIndexT, IndexT, PivotVal, ShortEdge, ValueT, WorkingT,
 };
-use crate::ripser::utils::field::mul_mod;
-use crate::ripser::utils::field::multiplicative_inverse_vector;
-use crate::ripser::utils::{modp, BinomialCoeffTable};
+use crate::utils::field::mul_mod;
+use crate::utils::field::multiplicative_inverse_vector;
+use crate::utils::{modp, BinomialCoeffTable};
 use rustc_hash::FxHashMap;
 
 #[cfg(feature = "parallel")]
@@ -25,11 +25,11 @@ use rayon::prelude::*;
 /// working set at the default while still giving P2 enough columns per chunk to
 /// amortise thread-pool overhead.
 ///
-/// Override with CANNS_RIPSER_APPARENT_CHUNK.
+/// Override with EDGEWISE_APPARENT_CHUNK.
 const DEFAULT_APPARENT_CHUNK: usize = 1 << 16;
 
 fn apparent_chunk_size() -> usize {
-    std::env::var("CANNS_RIPSER_APPARENT_CHUNK")
+    std::env::var("EDGEWISE_APPARENT_CHUNK")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
         .filter(|v| *v > 0)
@@ -90,11 +90,11 @@ pub(crate) mod apparent_stats {
 ///
 /// Defaults to ON when the `parallel` feature is compiled in, because the
 /// pre-pass is a pure function of (column, dim). Set
-/// CANNS_RIPSER_APPARENT_PAR=0 to force the sequential loop (used by the
+/// EDGEWISE_APPARENT_PAR=0 to force the sequential loop (used by the
 /// benchmark harness to A/B the two without rebuilding).
 #[cfg(feature = "parallel")]
 fn apparent_parallel_enabled() -> bool {
-    std::env::var("CANNS_RIPSER_APPARENT_PAR")
+    std::env::var("EDGEWISE_APPARENT_PAR")
         .map(|v| {
             !matches!(
                 v.trim(),
@@ -185,7 +185,7 @@ fn sharded_pivot_source<'a>(
 }
 
 fn apparent_requested(columns: usize) -> bool {
-    env_forced("CANNS_RIPSER_APPARENT").unwrap_or(columns >= APPARENT_MIN_COLUMNS)
+    env_forced("EDGEWISE_APPARENT").unwrap_or(columns >= APPARENT_MIN_COLUMNS)
 }
 
 /// Same threshold, same rationale: the sharded build's saving is proportional
@@ -194,7 +194,7 @@ fn apparent_requested(columns: usize) -> bool {
 /// small column counts it is not built at all (`use_gpu_pre` requires
 /// GPU_MIN_COLUMNS). Measured on the ASA matrix: 39.24 s with, 50.69 s without.
 fn sharded_pivot_requested(columns: usize) -> bool {
-    env_forced("CANNS_RIPSER_SHARDED_PIVOT").unwrap_or(columns >= APPARENT_MIN_COLUMNS)
+    env_forced("EDGEWISE_SHARDED_PIVOT").unwrap_or(columns >= APPARENT_MIN_COLUMNS)
 }
 
 #[cfg(test)]
@@ -313,14 +313,14 @@ mod apparent_gate_tests {
 #[derive(Clone, Copy)]
 pub struct PivotLookup<'a> {
     reduced: &'a FxHashMap<IndexT, PivotVal>,
-    apparent: Option<&'a crate::ripser::pivot_sharded::ShardedPivotTable>,
+    apparent: Option<&'a crate::engine::pivot_table::ShardedPivotTable>,
 }
 
 impl<'a> PivotLookup<'a> {
     #[inline]
     pub fn new(
         reduced: &'a FxHashMap<IndexT, PivotVal>,
-        apparent: Option<&'a crate::ripser::pivot_sharded::ShardedPivotTable>,
+        apparent: Option<&'a crate::engine::pivot_table::ShardedPivotTable>,
     ) -> Self {
         Self { reduced, apparent }
     }
@@ -508,19 +508,19 @@ mod walk_stats {
     }
     /// Pivots created by real reductions. Few (298,670 at dim=2), so they can
     /// be kept in a plain Vec without a lock from the single-threaded walk.
-    pub static REDUCTION_PIVOTS: std::sync::Mutex<Vec<(crate::ripser::types::IndexT, usize)>> =
+    pub static REDUCTION_PIVOTS: std::sync::Mutex<Vec<(crate::types::IndexT, usize)>> =
         std::sync::Mutex::new(Vec::new());
 
-    pub fn note_reduction_pivot(key: crate::ripser::types::IndexT, pos: usize) {
+    pub fn note_reduction_pivot(key: crate::types::IndexT, pos: usize) {
         let mut g = REDUCTION_PIVOTS.lock().unwrap_or_else(|e| e.into_inner());
         g.push((key, pos));
     }
 
     pub fn report(
-        dim: crate::ripser::types::IndexT,
-        apparent: Option<&[crate::ripser::types::DiameterEntryT]>,
+        dim: crate::types::IndexT,
+        apparent: Option<&[crate::types::DiameterEntryT]>,
     ) {
-        if std::env::var("CANNS_RIPSER_STATS").is_ok() {
+        if std::env::var("EDGEWISE_STATS").is_ok() {
             eprintln!(
                 "WALKSTATS dim={} membership_queries={} hits={} \
                  heap_fills={} heap_entries={} scan_cols={} slow_cols={} \
@@ -622,10 +622,10 @@ mod walk_stats {
     pub fn note_cancel() {}
     #[inline(always)]
     pub fn note_reduction_add(_e: u64) {}
-    pub fn note_reduction_pivot(_k: crate::ripser::types::IndexT, _p: usize) {}
+    pub fn note_reduction_pivot(_k: crate::types::IndexT, _p: usize) {}
     pub fn report(
-        _dim: crate::ripser::types::IndexT,
-        _a: Option<&[crate::ripser::types::DiameterEntryT]>,
+        _dim: crate::types::IndexT,
+        _a: Option<&[crate::types::DiameterEntryT]>,
     ) {
     }
 }
@@ -1251,7 +1251,7 @@ where
         // HANGS (0% CPU, idle GPU). Whatever ripser++ does differently, it
         // is not "skip the pivot's own coboundary".
         //
-        // Tested behind `CANNS_RIPSER_SUBMATRIX_ONLY=1`, which hung, and the
+        // Tested behind `EDGEWISE_SUBMATRIX_ONLY=1`, which hung, and the
         // switch was removed again. Do not retry it without first
         // understanding what ripser++'s working column actually contains.
         self.add_simplex_coboundary(
@@ -1366,11 +1366,11 @@ where
         // keeps the cofacets in a `cofacet_entries` vector and builds the
         // heap from that.
         //
-        // Kill switch: CANNS_RIPSER_ONE_PASS_COFACET=0 restores the two-pass
+        // Kill switch: EDGEWISE_ONE_PASS_COFACET=0 restores the two-pass
         // behaviour, so the change can be A/B-ed inside ONE batch instead of
         // across batches (the machine is shared and its load moves baselines
         // by 14% between batches).
-        let one_pass_cofacet = env_forced("CANNS_RIPSER_ONE_PASS_COFACET").unwrap_or(true);
+        let one_pass_cofacet = env_forced("EDGEWISE_ONE_PASS_COFACET").unwrap_or(true);
         let modulus = self.modulus; // local copy for closure
 
         // Apparent-pairs optimization: a column that is the birth side of a
@@ -1395,14 +1395,14 @@ where
         // grid's `equiv` mode requires apparent-off and apparent-on results to
         // be bitwise identical and passes 224/224.
         //
-        // CANNS_RIPSER_APPARENT still overrides in BOTH directions -- "0"/"off"
+        // EDGEWISE_APPARENT still overrides in BOTH directions -- "0"/"off"
         // forces the old path even above the threshold, "1"/"on" forces it on
         // even below it, which is what the benchmark harness and the
         // A/B arms rely on.
         debug_assert!(!(apparent_on_the_fly && pivot_map_needed_for_assembly));
         let apparent_enabled =
             !apparent_on_the_fly && !do_cocycles && apparent_requested(columns_to_reduce.len());
-        let stats = std::env::var("CANNS_RIPSER_STATS").is_ok();
+        let stats = std::env::var("EDGEWISE_STATS").is_ok();
         let mut stat_apparent: u64 = 0;
         let mut stat_pre_pass: f64 = 0.0;
         let compute_t0 = std::time::Instant::now();
@@ -1451,19 +1451,19 @@ where
         // a parallel conversion pass, which cost 1.46 s and 4.6 GB at ASA
         // scale for a copy nobody needed: the kernel's 16-byte records have
         // the same layout as `DiameterEntryT`, so the buffer IS the vector.
-        let mut gpu_pre = crate::ripser::gpu::ApparentRecords::empty();
+        let mut gpu_pre = crate::gpu::ApparentRecords::empty();
         let mut use_gpu_pre = false;
         let mut stat_gpu_s = 0.0f64;
         let mut stat_densify = 0.0f64;
-        let mut gpu_err = crate::ripser::gpu::last_error();
+        let mut gpu_err = crate::gpu::last_error();
         // The GPU pre-pass is only taken when the work repays the device: the
         // CUDA context costs about 0.245 s per process and the pre-pass saves
         // about 60 ns per column, so a 500K-column instance saves 40 ms and
         // pays 245 ms. The context is paid once, so the count is over the
         // process's calls.
         if apparent_enabled
-            && columns_to_reduce.len() >= crate::ripser::gpu::GPU_MIN_COLUMNS
-            && crate::ripser::gpu::worth_the_device(columns_to_reduce.len())
+            && columns_to_reduce.len() >= crate::gpu::GPU_MIN_COLUMNS
+            && crate::gpu::worth_the_device(columns_to_reduce.len())
         {
             let gpu_t0 = std::time::Instant::now();
             // `densify` unpacks the packed lower triangle into a dense n*n
@@ -1473,9 +1473,9 @@ where
             // host-side materialisation, which turned out to be worth much
             // less than the phase gap suggested. Time it separately.
             let t_densify = std::time::Instant::now();
-            let dense = crate::ripser::gpu::densify(&self.dist, self.n);
+            let dense = crate::gpu::densify(&self.dist, self.n);
             stat_densify = t_densify.elapsed().as_secs_f64();
-            match crate::ripser::gpu::detect(
+            match crate::gpu::detect(
                 &dense,
                 self.n,
                 &self.binomial_coeff,
@@ -1576,8 +1576,8 @@ where
         // no detection is done twice, and the per-chunk re-detection inside the
         // walk is skipped once the table exists.
         //
-        // Kill switch: CANNS_RIPSER_CPU_SHARDED=0 restores the old path.
-        let cpu_sharded = !use_gpu_pre && env_forced("CANNS_RIPSER_CPU_SHARDED").unwrap_or(true);
+        // Kill switch: EDGEWISE_CPU_SHARDED=0 restores the old path.
+        let cpu_sharded = !use_gpu_pre && env_forced("EDGEWISE_CPU_SHARDED").unwrap_or(true);
         let mut stat_prepass_hoisted = 0.0f64;
         let mut stat_sharded_build = 0.0f64;
         // PHASE1 SPLIT: time spent on columns that actually reduce, excluding
@@ -1624,7 +1624,7 @@ where
         let mut stat_redheap_max: usize = 0;
         let mut stat_col_rounds_max: u64 = 0;
         let mut stat_col_rounds_cur: u64 = 0;
-        let apparent_table: Option<crate::ripser::pivot_sharded::ShardedPivotTable> =
+        let apparent_table: Option<crate::engine::pivot_table::ShardedPivotTable> =
             if sharded_pivot
                 && apparent_enabled
                 && !pivot_map_needed_for_assembly
@@ -1702,13 +1702,13 @@ where
                      columns_to_reduce (empty source => empty table => lost pivots)"
                 );
                 let built =
-                    crate::ripser::pivot_sharded::ShardedPivotTable::build_from_columns(src);
+                    crate::engine::pivot_table::ShardedPivotTable::build_from_columns(src);
                 stat_sharded_build = t.elapsed().as_secs_f64();
                 built
             } else {
                 None
             };
-        let _apparent_index: Option<&crate::ripser::pivot_sharded::ShardedPivotTable> =
+        let _apparent_index: Option<&crate::engine::pivot_table::ShardedPivotTable> =
             apparent_table.as_ref();
 
         // Reserve for what this map will actually hold, now that we know
@@ -2062,7 +2062,7 @@ where
                 // save?" -- and adding `pre_pass` on top of it double-counts.
                 //
                 // This timer runs only on the ~0.1% of columns that actually
-                // reduce, and only when CANNS_RIPSER_STATS is set, so the
+                // reduce, and only when EDGEWISE_STATS is set, so the
                 // default path is untouched and the added cost is ~2 clocks
                 // per reducing column (about 15 ms at ASA scale).
                 let na_t0 = if stats {
@@ -2611,7 +2611,7 @@ where
         // The sharded build already counts the entries it inserted, so reuse
         // that when it ran. Otherwise count here, which costs one pass over
         // the 4.6 GB `gpu_pre` -- acceptable only because this whole block is
-        // behind CANNS_RIPSER_STATS, which is off by default.
+        // behind EDGEWISE_STATS, which is off by default.
         let apparent_pairs_reported = if use_gpu_pre {
             match apparent_table.as_ref() {
                 Some(t) => t.present_count(),
@@ -2683,8 +2683,8 @@ where
                 apparent_pairs_reported as f64 / columns_to_reduce.len().max(1) as f64,
                 // THE GATE'S VERDICT, so that every table says whether the
                 // early exit was in force and why.
-                crate::ripser::matrix::dense::rejection_fraction(),
-                crate::ripser::matrix::dense::early_exit_active(),
+                crate::matrix::dense::rejection_fraction(),
+                crate::matrix::dense::early_exit_active(),
                 gpu_err
             );
         }

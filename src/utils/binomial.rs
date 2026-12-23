@@ -1,4 +1,4 @@
-use crate::ripser::types::IndexT;
+use crate::types::IndexT;
 
 const NUM_COEFFICIENT_BITS: usize = 8;
 const MAX_SIMPLEX_INDEX: IndexT =
