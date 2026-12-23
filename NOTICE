@@ -1,0 +1,21 @@
+edgewise
+
+Derived from canns-lib 0.12.0, Copyright 2025 Sichao He, licensed under the
+Apache License, Version 2.0 (LICENSE). Every source file that comes from there
+says so in its first line and has been changed. What is new and what was left
+out is in CHANGELOG.md.
+
+The column reduction in canns-lib is a Rust version of Ripser, and the Python
+interface follows ripser.py:
+
+  Ripser, Copyright (c) 2015-2018 Ulrich Bauer, MIT: licenses/Ripser.txt
+  ripser.py, Copyright (c) 2018 Christopher Tralie and Nathaniel Saul, MIT:
+  licenses/ripser.py.txt
+
+The pass over the edges was written for this project after reading other
+programs. Two of its steps follow one of them closely:
+
+  PCPH 0.1.0, Copyright (c) 2026 Arithro Choudhury, MIT: licenses/PCPH.txt
+
+docs/METHOD.md says which steps, and names the papers and programs that the
+other ideas come from.

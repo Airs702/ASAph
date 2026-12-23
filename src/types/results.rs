@@ -1,3 +1,4 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
 /// A bar. Its death is infinite when it never ends below the threshold.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PersistencePair {

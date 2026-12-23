@@ -1,3 +1,4 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
 use crate::types::IndexT;
 
 /// Simplex indices leave 8 bits of a 64-bit word free for a coefficient.

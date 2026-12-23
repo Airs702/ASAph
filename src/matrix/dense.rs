@@ -1,3 +1,5 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
+
 //! A length for every pair of points.
 
 use super::{cuts_short_at, longest_finite, negative_lengths_are_rounding, DistanceMatrix};

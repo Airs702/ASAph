@@ -1,3 +1,4 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
 use crate::switches::{forced, number};
 use crate::types::{CoefficientT, DiameterEntryT, EntryT, IndexT, ValueT};
 use crate::utils::edge_ends;

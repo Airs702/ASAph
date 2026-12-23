@@ -1,3 +1,5 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
+
 //! The words the engine works with.
 
 pub mod coboundary_heap;

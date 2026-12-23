@@ -1,3 +1,4 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
 use crate::types::{IndexT, ValueT};
 
 /// An edge u > v of a filtration on at most `MAX_POINTS` points, in 8 bytes.

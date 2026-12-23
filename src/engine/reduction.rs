@@ -1,3 +1,5 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
+
 //! The column reduction: Ripser's, for what the one pass over the edges leaves.
 //!
 //! Columns are taken from the longest simplex to the shortest. A column whose

@@ -1,3 +1,5 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
+
 //! The cofacets of a simplex, from the largest new vertex down.
 
 use super::DistanceMatrix;

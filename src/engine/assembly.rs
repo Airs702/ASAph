@@ -1,3 +1,5 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
+
 //! The columns of a dimension: its simplices, longest first, without the
 //! pivots of the dimension below and, in the last dimension, without the ones
 //! an apparent pair settles.

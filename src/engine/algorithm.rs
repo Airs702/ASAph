@@ -1,3 +1,5 @@
+// Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
+
 //! From a matrix to its bars: dimension 0, then the way the others go.
 
 use super::{apparent, ColumnAssembler, MatrixReducer, Progress};
