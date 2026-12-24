@@ -8,8 +8,33 @@ the same bars and cocycles, bit for bit. A bar says at which length a component,
 a loop or a cavity appears and at which it ends.
 [docs/METHOD.md](docs/METHOD.md) explains how it works.
 
-The engine was taken out of canns-lib and developed further. The name is
-provisional, and nothing has been published. 中文说明：[说明.md](说明.md)
+ASAph comes from [canns-lib](https://github.com/sichaohe/canns-lib), the library
+of compiled code behind canns, where it was the `ripser` module. Persistent
+cohomology is of use far beyond that library, and the engine has become much
+faster than the module it began as. So we made it a tool of its own, which needs
+nothing else of canns-lib. The pass over the edges is new here; the column
+reduction and the Python interface go back to canns-lib. [NOTICE](NOTICE) names
+the authors and the other sources, [CHANGELOG.md](CHANGELOG.md) what has changed.
+
+The name is provisional, and nothing has been published. 中文说明：[说明.md](说明.md)
+
+## What it can do
+
+| | Supported | Fast, in one pass over the edges |
+|---|---|---|
+| Input | points, with any metric of scikit-learn or a function; distance matrices, dense or sparse | all of these |
+| Dimensions | 0 to 15 | 1 and 2, together or 1 alone |
+| Coefficients | modulo any prime up to 251 | primes up to 127 |
+| Results | bars; a representative cocycle for every bar from dimension 1 on | both |
+| Points | also beyond 32,768, if memory and time allow | 3 to 32,768 |
+| Equal lengths | any number | few in dimension 2, more in dimension 1 |
+| Threshold | any length; missing or infinite distances are never joined | yes |
+| Threads | as many as wanted in the column reduction | one |
+| Use from | Python, with the arguments of ripser.py; Rust; the command line | all three |
+
+What the last column does not cover goes through the column reduction. The result
+is as exact, but takes longer; see [Limits](#limits). Not there: a GPU, `n_perm`,
+and other filtrations than Vietoris-Rips.
 
 ## How fast it is
 
