@@ -176,6 +176,15 @@ finished. A dash means not measured.
 - **The wide registers of the processor** give a factor of 1.2. Reading rows ahead
   of time gave nothing that we could measure on the 60 matrices. For dimension 1
   alone, from 4,000 points on, a run takes 5 to 18 % longer without it.
+- **Registers of 512 bits (AVX-512) gave nothing, so the engine stays with AVX2.**
+  In a trial build the speed relative to AVX2, in the median, was 0.96 for H2 on
+  the 60 matrices and 1.00 for H1 on 40; with memory aligned to 64 bytes 0.98 and
+  1.00; with the newer instructions on 256 bits 1.00 and 1.00. On one public
+  matrix of 4,096 points it was 1.01 to 1.04, within the noise. Bars and cocycles
+  were the same in every run. This was not a formal timing: 2026-12-24, Xeon Gold
+  6348, one thread, five runs of each variant in turns (three on the public
+  matrix), other jobs on the machine (load about 15 on 16 cores). It shows that
+  there is no large gain, not differences of one or two percent.
 
 ## Against PCPH
 
