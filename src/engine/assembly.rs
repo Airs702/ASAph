@@ -16,8 +16,10 @@ use rustc_hash::FxHashMap;
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
-/// The edge filter keeps one row of n bits per vertex. Above this size
-/// (n = 23,170) the simplices are looked at one by one instead.
+/// Most bytes for one set of bit rows of the edge filter, one row of n bits per
+/// vertex: enough up to n = 23,168. Above that the simplices are looked at one
+/// by one. In dimension 2 every thread at work has a set of its own
+/// (docs/adr/0006).
 const EDGE_FILTER_MAX_BITSET_BYTES: usize = 1 << 26;
 
 pub struct ColumnAssembler<'a, M> {
@@ -112,9 +114,11 @@ impl<'a, M: DistanceMatrix> ColumnAssembler<'a, M> {
         columns.retain(stored);
     }
 
-    /// The loops among `edges` (every edge, shortest first) that are not the
-    /// birth side of a zero-apparent pair, longest first. `tree` holds the
-    /// ranks of the edges that close no loop. None as below.
+    /// The edges that close a loop and are not the birth side of a
+    /// zero-apparent pair, longest first. `edges` is every edge, shortest
+    /// first; `tree` holds the ranks of those that close no loop, in rising
+    /// order. None when the edge filter is switched off or does not apply
+    /// (`edge_filter_applies`).
     pub fn loops_without_apparent_cofacet(
         &self,
         edges: &[ShortEdge],
@@ -133,8 +137,8 @@ impl<'a, M: DistanceMatrix> ColumnAssembler<'a, M> {
     /// same set `is_apparent_birth` keeps, found with one bit row per vertex
     /// instead of a cofacet search per edge. `edges` is every edge, shortest
     /// first; `is_column(i)` says whether `edges[i]` is one of the `left`
-    /// columns and is asked in that order. None when the list does not have
-    /// that form.
+    /// columns and is asked in that order. None when `edge_filter_applies` says
+    /// no, or when not all `left` columns are found among `edges`.
     ///
     /// The cofacets of e = (u, v) of the same diameter are (e, w) with w in
     /// L(e) = { w : d(u, w) <= |e| and d(v, w) <= |e| }, and the one of largest
@@ -147,7 +151,6 @@ impl<'a, M: DistanceMatrix> ColumnAssembler<'a, M> {
         mut left: usize,
         mut is_column: impl FnMut(usize) -> bool,
     ) -> Option<Vec<DiameterIndexT>> {
-        // `edge_filter_applies` only looks at the two ends and the length
         let ends = edges.first().zip(edges.last());
         let ends = ends.map(|(a, b)| [a.get_diameter(), b.get_diameter()]);
         if !self.edge_filter_applies(ends, edges.len()) {
@@ -206,12 +209,12 @@ impl<'a, M: DistanceMatrix> ColumnAssembler<'a, M> {
         Some(kept)
     }
 
-    /// Can the triangles be assembled edge by edge? The bit rows stand in for
-    /// the distance matrix, so the listed edges must be exactly the pairs the
-    /// cofacet enumerator accepts, all of finite length. An infinite
-    /// threshold accepts every pair, so the list must then be complete.
-    /// `ends` are the lengths at the two ends of the sorted list, `count` its
-    /// length.
+    /// Can rows of bits stand in for the distance matrix, for edges and for
+    /// triangles? The listed edges must then be exactly the pairs the cofacet
+    /// enumerator accepts, all of finite length; under an infinite threshold
+    /// that is every pair, so the list must be complete. And the rows must fit
+    /// in `EDGE_FILTER_MAX_BITSET_BYTES`. `ends` are the lengths at the two
+    /// ends of the sorted list, `count` its length.
     fn edge_filter_applies(&self, ends: Option<[ValueT; 2]>, count: usize) -> bool {
         let n = self.n as usize;
         ends.is_some_and(|e| e.iter().all(|d| d.is_finite()))
@@ -240,28 +243,13 @@ impl<'a, M: DistanceMatrix> ColumnAssembler<'a, M> {
 
     /// The columns of a filtered last dimension when it is dimension 2: every
     /// triangle that is neither the birth side of a zero-apparent pair nor a
-    /// pivot of dimension 1. The same as `append_cofacets` finds, without
-    /// visiting each triangle on its own.
+    /// pivot of dimension 1, the same as `append_cofacets` finds. A triangle is
+    /// taken at its longest edge, and rows of bits replace the search through
+    /// its cofacets (docs/METHOD.md, "When the columns are used").
     ///
-    /// A triangle is its longest edge e = (u, v) plus a vertex w of the lune
-    /// L(e) = { w : d(u, w) <= |e| and d(v, w) <= |e| }. Edges are taken from
-    /// short to long and each vertex keeps a bit row of the vertices it is
-    /// joined to so far, so L(e) is one AND of two rows.
-    ///
-    /// If no other edge has the length of e, the cofacets of (e, w) of the
-    /// same diameter are (e, w, x) with x in L(e) and d(w, x) <= |e|, the one
-    /// of largest index has the largest such x, and its facets of that
-    /// diameter are the two that contain e. So (e, w) is the birth side of a
-    /// zero-apparent pair exactly when some x > w lies in L(e) and in the row
-    /// of w.
-    ///
-    /// Edges that share their length break that argument: a triangle may
-    /// have several longest edges. It then belongs to the one of smallest
-    /// index and takes the per-triangle test.
-    ///
-    /// `edges` is in assembly order (longest first). The list is cut into
-    /// pieces between lengths; a piece first joins every shorter edge, so the
-    /// pieces are independent and run on all threads.
+    /// `edges` is longest first. It is cut into pieces between lengths; each
+    /// piece first joins all shorter edges, so the pieces are independent and
+    /// run on all threads.
     fn triangles_by_longest_edge(
         &self,
         edges: &[DiameterIndexT],
@@ -377,6 +365,8 @@ impl<'a, M: DistanceMatrix> ColumnAssembler<'a, M> {
                                 }
                             }
                         } else {
+                            // a triangle with several longest edges is taken at
+                            // the one of smallest index
                             let owned_by_other = |x: usize| {
                                 let (hi, lo) = if x > w { (x, w) } else { (w, x) };
                                 self.dist.get(hi, lo) == length
@@ -386,10 +376,13 @@ impl<'a, M: DistanceMatrix> ColumnAssembler<'a, M> {
                             if owned_by_other(u) || owned_by_other(v) {
                                 continue;
                             }
-                            // Its youngest cofacet of the same length adds s.
-                            // Of the facets of that length, the one left by
-                            // removing the largest vertex is the oldest: the
-                            // pair is apparent if no vertex above s leaves one.
+                            // The first cofacet of this length (the one of
+                            // largest index) adds the largest s in `lune`, the
+                            // points joined to u and to v, that is joined to w.
+                            // The two are an apparent pair if (e, w) is its
+                            // last facet of this length (the one of smallest
+                            // index): w < s and, where u or v lies above s, the
+                            // facet without it is shorter.
                             let row_w = &rows[w * words..(w + 1) * words];
                             let above_w = (k..=top).rev().find_map(|j| {
                                 let both = lune[j] & row_w[j];
@@ -399,10 +392,10 @@ impl<'a, M: DistanceMatrix> ColumnAssembler<'a, M> {
                                 let long = |a: usize, b: usize| {
                                     self.dist.get(a.max(b), a.min(b)) == length
                                 };
-                                let older = |x: usize, y: usize| {
+                                let later = |x: usize, y: usize| {
                                     x > s && (long(y, w) || long(y, s) || long(w, s))
                                 };
-                                s > w && !older(u, v) && !older(v, u)
+                                s > w && !later(u, v) && !later(v, u)
                             });
                             if !paired {
                                 let triangle = self.triangle(u, v, w);

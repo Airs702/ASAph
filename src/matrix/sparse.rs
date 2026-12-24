@@ -143,7 +143,6 @@ impl DistanceMatrix for SparseDistanceMatrix {
         if i == j {
             return 0.0;
         }
-        // For efficiency, search in the shorter adjacency list.
         let (a, b) = if self.neighbors[i].len() <= self.neighbors[j].len() {
             (i, j)
         } else {

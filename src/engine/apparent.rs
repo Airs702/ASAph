@@ -7,8 +7,8 @@
 //! looks at the pivots found so far. That is what lets assembly drop the birth
 //! side of a pair before the column is ever stored, and lets the reduction
 //! recover the same pair later from its death side, with no table in between.
-//! This is the scheme of Ripser 1.2 (`get_zero_apparent_facet` /
-//! `get_zero_apparent_cofacet`) and giotto-ph.
+//! This is the scheme of Ripser 1.2 (`get_zero_apparent_facet`,
+//! `get_zero_apparent_cofacet`).
 
 use crate::matrix::cofacets::MAX_VERTICES;
 use crate::matrix::{Cofacets, DistanceMatrix};
@@ -54,8 +54,9 @@ impl<'a, M: DistanceMatrix> ApparentOracle<'a, M> {
         let mut cofacets = self.cofacets(simplex, dim);
         while cofacets.has_next(true) {
             let cofacet = cofacets.next();
-            // A cofacet above the threshold may carry a partial maximum, so the
-            // threshold test has to come before the equality test.
+            // A diameter above the threshold need not be exact
+            // (`Cofacets::new`), so such a cofacet is no match. Only a guard:
+            // `simplex` itself is up to the threshold.
             if cofacet.get_diameter() <= self.threshold && cofacet.get_diameter() == target {
                 return cofacet;
             }
@@ -114,10 +115,11 @@ impl<'a, M: DistanceMatrix> ApparentOracle<'a, M> {
     /// zero-apparent pair, else index -1.
     #[inline]
     pub fn zero_apparent_cofacet(&self, simplex: DiameterEntryT, dim: IndexT) -> DiameterEntryT {
-        // An infinite diameter means a missing pair. The sparse path never
-        // builds simplices made only of missing pairs, so this test must not
-        // pair through them; the death side below uses the same rule, so an
-        // infinite column is simply stored and reduced as before.
+        // A simplex of infinite diameter contains a missing pair. Under an
+        // infinite threshold a sparse matrix accepts such cofacets, but it has
+        // no column for a missing pair, so `zero_apparent_facet` could name a
+        // facet that is no column. So nothing infinite is paired, there or
+        // here: such a column is stored and reduced.
         if !simplex.get_diameter().is_finite() {
             return none();
         }
@@ -157,9 +159,8 @@ mod tests {
     use crate::testing::{bits, random_matrix, simplex};
     use rand::{rngs::StdRng, Rng, SeedableRng};
 
-    /// Both sides of the test must describe the same matching, the facet must
-    /// be the one the reducer's own facet search finds, and the coefficient
-    /// must cancel the pivot it was derived from.
+    /// Both sides must describe the same matching, and the facet, with its
+    /// coefficient negated, must cancel the pivot it was derived from.
     #[test]
     fn birth_and_death_side_agree_and_coefficients_cancel() {
         let mut rng = StdRng::seed_from_u64(7);
@@ -218,7 +219,7 @@ mod tests {
         stored: usize,
     }
 
-    /// What is computed, and whether cocycles are.
+    /// Highest dimension, threshold, modulus, and whether cocycles are wanted.
     type Setting = (IndexT, f32, CoefficientT, bool);
 
     fn run<M: DistanceMatrix>(m: M, setting: Setting, filter: bool) -> Run {

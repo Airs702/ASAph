@@ -14,7 +14,8 @@ pub struct RipsResults {
     pub births_and_deaths_by_dim: Vec<Vec<PersistencePair>>,
     /// A cocycle for every bar from dimension 1 on, in the same order, if they
     /// were asked for. It is the vertices and the coefficient of its first
-    /// simplex, then of its second, and so on.
+    /// simplex, then of its second, and so on. An edge has its larger vertex
+    /// first, any other simplex its smallest. The list of dimension 0 is empty.
     pub flat_cocycles_by_dim: Vec<Vec<Vec<i32>>>,
     /// Edges up to the threshold.
     pub num_edges: usize,

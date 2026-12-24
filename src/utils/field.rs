@@ -4,8 +4,8 @@
 
 use crate::types::CoefficientT;
 
-/// `a * b` modulo `p`. The product of two coefficients needs more than 16 bits
-/// from p = 191 on.
+/// `a * b` modulo `p`, computed in 32 bits: from p = 191 on the product
+/// overflows an i16.
 #[inline(always)]
 pub fn mul_mod(a: CoefficientT, b: CoefficientT, p: CoefficientT) -> CoefficientT {
     (a as u32 * b as u32 % p as u32) as CoefficientT
@@ -37,6 +37,7 @@ pub fn multiplicative_inverse_vector(m: CoefficientT) -> Vec<CoefficientT> {
     let mut inverse = vec![0; m as usize];
     inverse[1] = 1;
     for a in 2..m {
+        // the product fits an i16: it is at most 250 * 125
         inverse[a as usize] = m - (inverse[(m % a) as usize] * (m / a)) % m;
     }
     inverse

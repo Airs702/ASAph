@@ -63,7 +63,8 @@ impl ShortEdge {
     fn kept(lengths: &[ValueT], threshold: ValueT) -> (usize, i32, i32) {
         let (mut count, mut low, mut high) = (0, i32::MAX, i32::MIN);
         for block in lengths.chunks(4096) {
-            // 32 bits for everything, so that it goes in wide registers
+            // a u32 counter, as wide as the lengths, so that the loop
+            // vectorizes
             let mut here = 0u32;
             for &d in block {
                 let keep = d <= threshold;
@@ -77,10 +78,14 @@ impl ShortEdge {
         (count, low, high)
     }
 
-    /// The edges up to the threshold, sorted, from the lengths of (1, 0),
-    /// (2, 0), (2, 1), ... They go into pieces by the leading bits of their
-    /// length, longest index first, and every piece is sorted by the other bits,
-    /// up to 11 at a time. No step changes the order of equal lengths.
+    /// The edges up to the threshold in the order of the filtration, from the
+    /// lengths of (1, 0), (2, 0), (2, 1), ...
+    ///
+    /// A stable radix sort. Largest index first, the edges go into pieces by
+    /// the leading bits of their length; every piece is then sorted by the
+    /// other bits, up to 11 at a time, or by comparison if it is short. So
+    /// equal lengths stay by falling index. Other ways that were tried:
+    /// docs/adr/0011.
     pub fn sorted_from(lengths: &[ValueT], threshold: ValueT) -> Vec<Self> {
         let (count, low, high) = Self::kept(lengths, threshold);
         if count == 0 {
@@ -92,8 +97,8 @@ impl ShortEdge {
         let leading = (count >> 10).clamp(2, 1 << 11).ilog2();
         let shift = (32 - span.leading_zeros()).saturating_sub(leading);
         let pieces = (span >> shift) as usize + 1;
-        // The pieces of a block of lengths; one that is too long gets the number
-        // `pieces`. In a loop of its own, for the wide registers again.
+        // The piece of every length of a block; `pieces` for a length above the
+        // threshold. A loop of its own, so that it vectorizes.
         let number = |to: &mut [u32], block: &[ValueT]| {
             for (to, &d) in to.iter_mut().zip(block) {
                 let piece = offset(d) >> shift;
@@ -119,7 +124,8 @@ impl ShortEdge {
         for k in &mut next {
             sum += std::mem::replace(k, sum);
         }
-        // the one place more is written by every length that is left out
+        // One spare place at the end: every length above the threshold is
+        // written there, so that the loop below need not test for it.
         let nothing = Self::new(0.0, 1, 0);
         let mut edges = vec![nothing; count + 1];
         let mut rest = lengths;

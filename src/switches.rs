@@ -1,10 +1,12 @@
 // Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
 
-//! Switches read from the environment.
+//! Switches read from the environment, for tests and measurements: two routes
+//! to the same answer can be compared without building twice. README.md lists
+//! them.
 //!
-//! Every fast path has one, so that two routes to the same answer can be
-//! compared without building twice. README.md lists them. Only the step that
-//! leaves out copies of points has none: a call with cocycles goes without it.
+//! Not every shortcut has one. benchmarks/why/variants.py makes a copy of the
+//! engine in which some of the others can be switched off when it is compiled.
+//! What a new one needs: docs/adr/0012.
 
 /// What the variable asks for: `Some(true)`, `Some(false)`, or `None` when it
 /// is not set or says something else, so that a typing error keeps the default.
@@ -27,7 +29,8 @@ pub(crate) fn number(name: &str) -> Option<usize> {
     std::env::var(name).ok()?.trim().parse().ok()
 }
 
-/// `ASAPH_STATS`: say on stderr which route was taken and how much it did.
+/// `ASAPH_STATS`: say on stderr which route was taken and how much it did. Any
+/// value turns it on, 0 too.
 pub(crate) fn stats() -> bool {
     std::env::var_os("ASAPH_STATS").is_some()
 }

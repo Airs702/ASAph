@@ -23,5 +23,6 @@ pub use algorithm::{rips_dense, rips_sparse, Options};
 pub use assembly::ColumnAssembler;
 pub use reduction::MatrixReducer;
 
-/// Told now and then how many of how many steps are done, and what they are.
+/// Called now and then as `progress(done, total, what)`: the steps done, the
+/// steps in all, and a line that says what is being done.
 pub type Progress = Box<dyn Fn(usize, usize, &str) + Send + Sync>;

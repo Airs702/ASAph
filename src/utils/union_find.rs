@@ -1,7 +1,8 @@
 // Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
 use crate::types::{IndexT, ValueT};
 
-// Union-Find data structure
+/// Disjoint sets of points. The root of a set keeps the smallest birth in it;
+/// `get_birth` means nothing for the other members.
 #[derive(Debug, Clone)]
 pub struct UnionFind {
     parent: Vec<IndexT>,

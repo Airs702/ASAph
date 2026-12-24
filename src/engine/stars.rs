@@ -1,43 +1,33 @@
-//! H1 and H2 in one pass over the edges, without a list of columns. The labels
-//! of H1 and what is done with them are those of `one_pass`.
+//! H1 and H2 in one pass over the edges, star by star. docs/METHOD.md explains
+//! the method, and why bars and cocycles are those of the column reduction;
+//! docs/adr/0001 says why they have to be. Here is what the names in this file
+//! stand for.
 //!
 //! A new edge (u, v) brings the triangles (u, v, x), x a point joined to both,
-//! and the tetrahedra (u, v, w, x), (w, x) an edge between two such points. The
-//! graph of these points and edges is the link L of (u, v). Every triangle
+//! and the tetrahedra (u, v, w, x), (w, x) an edge between two such points: its
+//! star. The graph of these points and edges is the link L of (u, v), a
+//! connected component of it a part. H1 and H2 stand for dimension 1 and 2. A
+//! column is a class of cohomology with its cocycle, which is the reduced
+//! column of the column reduction; it is open as long as the class lives. A
+//! `class` in the code is a group of edges of one length. Every triangle
 //! carries a label: for each H2 column still open its coefficient there, as
-//! edges do for H1. With z(a, b, c) for the labels, alternating in a, b, c, and
+//! edges do for H1 (`one_pass`). With z(a, b, c) for the labels, alternating in
+//! a, b, c, and
 //!
 //!   f(x) = z(v, u, x),   g(w, x) = z(v, w, x) - z(u, w, x),
 //!
-//! no open column meets (u, v, w, x) if f(x) = f(w) + g(w, x). So
+//! no open column meets (u, v, w, x) if f(x) = f(w) + g(w, x).
 //!
-//! * L is connected and no pair (u, w), (v, w) with w in L has a label: f = 0,
-//!   nothing happens. This is almost every edge.
-//! * A point a of L is joined to all others: f(x) = f(a) + g(a, x) holds on all
-//!   of L. No column opens or dies.
-//! * Otherwise f is carried along a spanning tree of each part of L. An edge of
-//!   L where it fails lets the latest born column of the difference die. Each
-//!   further part of L opens a column, unless its first triangle ended one of
-//!   H1.
+//! That the cocycles are those of the column reduction depends on two things.
+//! For the columns already open f is 0 at the highest point of every part of L:
+//! its triangle is the first of that part in the filtration. And where a column
+//! dies the tetrahedra of the star are taken in filtration order (`in_order`).
+//! Without cocycles f may be shifted on each part; the bars stay the same. What
+//! is done with edges of equal length stands at `several`.
 //!
-//! f is 0 at the highest point of each part of L: that is the first triangle
-//! of the part in the filtration, the one that is paired downwards or bears the
-//! new column. With this choice, and with the tetrahedra of a star taken in
-//! filtration order where a column dies, the open cocycles are those of the
-//! column reduction at every step, so pivots, bars and cocycles are the same.
-//! Without cocycles f may be shifted on each part, which keeps the labels few.
-//!
-//! Edges of equal length are taken star by star where their order makes no
-//! difference: no simplex holds two of them and columns open or die at one of
-//! them at most, or all links are connected and nothing dies. Else all their
-//! triangles and tetrahedra are listed and sorted (`several`).
-//!
-//! H1 alone goes the same way (`first_only`): there an edge is passed over as
-//! soon as its link has a point and no label is next to it.
-//!
-//! Skipping whole stars and the search for the point a follow PCPH (Arithro
-//! Choudhury, MIT). Labels shared by equal vectors: Boissonnat, Dey & Maria,
-//! "The compressed annotation matrix" (2013).
+//! Skipping whole stars and the search for a point joined to all others follow
+//! PCPH (Arithro Choudhury, MIT). Labels shared by equal vectors: Boissonnat,
+//! Dey & Maria, "The compressed annotation matrix" (2013).
 
 use super::one_pass::{
     applies, ClassEdge, Code, Event, Labels, Outcome, Pairs, Rows, Walk, MAX_LISTED, SMALL_CLASS,
@@ -56,7 +46,8 @@ type Tri = [u16; 3];
 const NONE: u16 = u16::MAX;
 
 /// Where the edges have on average more than this many of their own length,
-/// listing the groups costs more than the column reduction.
+/// listing the groups is taken to cost more than the column reduction
+/// (docs/adr/0002).
 const CROWDED: usize = 16;
 
 #[inline(always)]
@@ -77,7 +68,9 @@ fn count(r: &[u64]) -> usize {
     r.iter().map(|w| w.count_ones() as usize).sum()
 }
 
-/// The points of a set, smallest first; the set may change on the way.
+/// Runs the body for every point of a set, smallest first. A macro, so that the
+/// body may use all of `self`, the set included: a word of it is copied before
+/// the body runs.
 macro_rules! each {
     ($set:expr, $x:ident, $body:block) => {
         for j in 0..$set.len() {
@@ -91,7 +84,7 @@ macro_rules! each {
     };
 }
 
-/// The points of a set, largest first.
+/// The same, largest first.
 macro_rules! each_down {
     ($set:expr, $x:ident, $body:block) => {
         for j in (0..$set.len()).rev() {
@@ -105,14 +98,17 @@ macro_rules! each_down {
     };
 }
 
+/// What `look` says of the link of an edge (u, v). A pair (u, w) or (v, w), w
+/// in the link, is marked if some triangle over it has a label. A `Bare` or
+/// `Marked` link is left open: what happens there is found out later.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Link {
     Empty,
-    /// Connected, no label at the pairs next to it.
+    /// Connected, and no pair is marked.
     Quiet,
-    /// No label, but not seen to be connected.
+    /// No pair is marked, but the link was not seen to be connected.
     Bare,
-    /// Some pair next to it has a label.
+    /// Some pair is marked. Whether the link is connected was not looked at.
     Marked,
 }
 
@@ -122,10 +118,12 @@ struct Scratch {
     left: Vec<u64>,
 }
 
-/// Words of a row taken at once. Written out, as the compiler would turn loops
-/// of a known short length into one instruction per word.
+/// A few words of a row of bits in one register: one word, or four with AVX2.
+/// Written with intrinsics, because the compiler turns short loops of known
+/// length into one instruction per word (docs/adr/0008).
 ///
-/// The functions are unsafe because the processor must have the registers.
+/// # Safety
+/// The processor must have the instructions of the type that implements it.
 trait Lane: Copy {
     const WORDS: usize;
     unsafe fn zero() -> Self;
@@ -232,11 +230,13 @@ macro_rules! some_lane {
     }};
 }
 
-/// The link of (u, v), and what can be said about it at once. A link counts as
-/// connected when a search of at most 24 steps has covered it.
+/// Puts the link of (u, v) into `s.link` and says of what kind it is. `plane`
+/// holds the marked pairs, None if there are none at u and v. A link counts as
+/// connected when a search of at most 24 steps has covered it; else it is
+/// `Bare`, and searched in full later (docs/adr/0008).
 ///
 /// # Safety
-/// The processor must have the registers of `L`.
+/// The processor must have the instructions of `L`.
 #[inline(always)]
 unsafe fn look<L: Lane>(
     words: usize,
@@ -320,15 +320,16 @@ struct Ahead<'a> {
     held: &'a [u32],
 }
 
-/// Joins edges as long as nothing happens at them: a connected link, no label
-/// of H2 next to it, and a point in the link that forces label 0 on the edge.
-/// For H1 alone any link will do that has no label next to it. Where that holds
-/// for all edges of one length as they come in, nothing happens at any of them,
-/// whatever simplices they share. Returns how many edges were passed over, whole
-/// lengths only, and the link of the next one if that has a length of its own.
+/// Joins edges as long as nothing happens at them: the link is connected, no
+/// pair next to it is marked, and it has a point that forces label 0 on the
+/// edge. For H1 alone it is enough that the link has a point and no label next
+/// to it. Where that holds for all edges of one length as they come in, nothing
+/// happens at any of them, whatever simplices they share. Returns how many
+/// edges were passed over, whole lengths only, and the kind of the link of the
+/// next one if that has a length of its own.
 ///
 /// # Safety
-/// The processor must have the registers of `L`.
+/// The processor must have the instructions of `L`.
 #[inline(always)]
 unsafe fn skip<L: Lane>(words: usize, a: &mut Ahead, s: &mut Scratch) -> (usize, Option<Link>) {
     let top = words.div_ceil(64);
@@ -336,7 +337,8 @@ unsafe fn skip<L: Lane>(words: usize, a: &mut Ahead, s: &mut Scratch) -> (usize,
     // the first edge of the length at hand
     let mut from = 0;
     for (i, e) in edges.iter().enumerate() {
-        // the rows of an edge some places on are fetched into the cache
+        // the rows of the edge 12 places on are fetched into the cache
+        // (docs/adr/0008)
         #[cfg(target_arch = "x86_64")]
         if let Some(e) = edges.get(i + 12) {
             use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
@@ -354,7 +356,7 @@ unsafe fn skip<L: Lane>(words: usize, a: &mut Ahead, s: &mut Scratch) -> (usize,
         let labels = labels(u) || labels(v);
         let (p, q) = (&a.labelled[u * words..], &a.labelled[v * words..]);
         let (p, q) = (&p[..words], &q[..words]);
-        // what stands in the way, if anything does
+        // the kind of the link, if this edge cannot be passed over
         let mut kind = None;
         let mut known = false;
         if a.first_only {
@@ -481,7 +483,8 @@ fn kernel_for(words: usize) -> Kernel {
     }
 }
 
-/// Words per row: whole wide registers from 5 words on.
+/// Words per row: a multiple of 4 from 5 words on, a multiple of 8 above 32
+/// (docs/adr/0008).
 fn width(n: usize) -> usize {
     let words = n.div_ceil(64);
     match words {
@@ -788,19 +791,31 @@ struct Bar {
     cocycle: Vec<(Tri, u8)>,
 }
 
-/// What a run went through.
+/// Counters, printed when ASAPH_STATS is set.
 #[derive(Default, Debug)]
 pub struct StarCounts {
+    /// Edges whose link `look` left open; a group of equal length counts once
+    /// at most.
     pub edges: u64,
+    /// Links with a marked pair and a point joined to all others.
     pub cones: u64,
+    /// Of these, the ones with a label next to that point.
     pub carried: u64,
+    /// Times `survey` searched a link in full.
     pub searched: u64,
+    /// Stars at which f did not fit, so that columns died.
     pub failed: u64,
+    /// Of these, the ones gone through tetrahedron by tetrahedron.
     pub in_order: u64,
+    /// Groups of edges of equal length listed by `one_by_one`.
     pub classes: u64,
+    /// Tetrahedra listed there.
     pub tetrahedra: u64,
+    /// Labels written on triangles.
     pub triangles: u64,
+    /// Columns opened.
     pub columns: usize,
+    /// Label records.
     pub ids: usize,
 }
 
@@ -813,7 +828,8 @@ enum Shape {
     Parts,
 }
 
-/// The stars of the edges, for the walk.
+/// The H2 side of the pass: the labels of the triangles, the columns opened,
+/// the bars, and scratch for the star at hand.
 pub(super) struct Stars {
     /// H1 is all that is asked for: no triangle gets a label.
     first_only: bool,
@@ -842,14 +858,18 @@ pub(super) struct Stars {
     heads: Vec<usize>,
     /// Is f nonzero anywhere?
     any: bool,
-    /// Values of f and their number.
+    /// Scratch of `commonest` and `commonest_met`: values, and how often each
+    /// occurs.
     values: Vec<(Code, usize)>,
     /// Labels left over at edges of the link.
     over: Vec<Code>,
-    /// For `in_order`: the part of each point so far, its value, its list.
+    /// For `in_order`: the highest point of the part a point is in so far.
     part: Vec<u16>,
+    /// f at a point, relative to that highest point.
     h: Vec<Code>,
+    /// The next point of the same part, or NONE; the highest one is the first.
     next: Vec<u16>,
+    /// For the highest point of a part: the last one of that list.
     last: Vec<u16>,
     counts: StarCounts,
 }
@@ -909,7 +929,6 @@ impl Stars {
         unsafe { (self.kernel.look)(near, plane, u, v, &mut self.s) }
     }
 
-    /// `skip` from the front of `edges` on.
     fn skip(&mut self, edges: &[ShortEdge], rows: &mut Rows) -> (usize, Option<Link>) {
         let mut ahead = Ahead {
             edges,
@@ -1022,7 +1041,9 @@ impl Stars {
             .gather(at, &self.s.link, &mut self.g, &mut self.met)
     }
 
-    /// The link is a cone with apex a.
+    /// Labels the triangles of a star whose link is a cone with apex a: f(x) is
+    /// g(a, x) plus a constant, which makes f 0 at the highest point or,
+    /// without cocycles, at as many points as possible.
     fn carry(&mut self, u: usize, v: usize, a: usize) -> Option<()> {
         self.counts.cones += 1;
         if !self.sheet.has(u, a) && !self.sheet.has(v, a) {
@@ -1184,8 +1205,9 @@ impl Stars {
         Some(())
     }
 
-    /// All points still out that are joined to s are hung on it; what s says
-    /// about those that are in is compared.
+    /// Joins to the part at hand every neighbour of s that is in no part yet
+    /// (`left`), with f(x) = f(s) + g(s, x). For the neighbours already in it,
+    /// what is left over of that equation is noted in `over`.
     fn hang(
         &mut self,
         near: &[u64],
@@ -1241,7 +1263,9 @@ impl Stars {
         Some(())
     }
 
-    /// The edges of a part without a common head.
+    /// Compares f along the edges of a part that `hang` has not looked at.
+    /// Those whose ends are both joined to the same head need no look (`spread`
+    /// says why).
     fn check(&mut self, near: &[u64], (u, v): (usize, usize), at: usize) -> Option<()> {
         let words = self.sheet.words;
         if self.heads.len() == 1 {
@@ -1433,7 +1457,8 @@ impl Stars {
     }
 
     /// After `survey`: columns die and open, the star gets its labels.
-    /// `killers`: the triangles of this star that ended a column of H1.
+    /// `killers`: triangles that ended a column of H1; only those of this star
+    /// are used.
     fn settle(
         &mut self,
         near: &[u64],
@@ -1555,7 +1580,8 @@ impl Stars {
     }
 
     /// Edges of one length, whatever simplices they share: every triangle that
-    /// ended no column of H1 opens one, and every tetrahedron is looked at.
+    /// ended no column of H1 opens one of H2, and every tetrahedron is looked
+    /// at.
     fn one_by_one(
         &mut self,
         near: &[u64],
@@ -1830,7 +1856,9 @@ impl Walk<'_> {
         Some(())
     }
 
-    /// The ends of the edges are in their own rows, or not.
+    /// Sets the bit of every end in its own row (`there`) or clears it. It has
+    /// to be clear while the link of an edge that is already joined is read, or
+    /// the ends would count as points of it.
     fn own_rows(&mut self, class: &[ClassEdge], there: bool) {
         for x in class.iter().flat_map(|e| [e.u, e.v]) {
             if there {
@@ -1883,7 +1911,8 @@ impl Walk<'_> {
         Some(())
     }
 
-    /// Triangles and tetrahedra of a class one by one.
+    /// Lists the triangles and tetrahedra at edges of one length: H1 by
+    /// `together`, H2 by `one_by_one`.
     fn listed(&mut self, class: &[ClassEdge], length: ValueT, stars: &mut Stars) -> Option<()> {
         self.out.counts.classes += 1;
         self.killers.as_mut()?.clear();
@@ -1895,7 +1924,20 @@ impl Walk<'_> {
         Some(())
     }
 
-    /// Edges of one length. `kinds`: their links when they came in one by one.
+    /// Edges of one length; `kinds`: what `look` said of their links as they
+    /// came in. Where their order makes no difference they are taken star by
+    /// star, else their triangles and tetrahedra are listed:
+    ///
+    /// * More than SMALL_CLASS edges, or two in one triangle: listed; the
+    ///   triangles alone if H2 is not wanted or no link was left open, and
+    ///   nothing if then nothing can happen.
+    /// * Else, if no link was left open: edge by edge. If one was and H1 alone is
+    ///   wanted: `separate`.
+    /// * Else, two in one tetrahedron: `one_after_another`; listed if that gives
+    ///   up or if one of the edges opens a column of H1.
+    /// * Else star by star, but listed if two of the edges are hard: the link
+    ///   falls into parts there or, with cocycles, a column dies. With cocycles
+    ///   also if a column that dies at one of them has terms at another.
     fn several(
         &mut self,
         class: &[ClassEdge],
@@ -2009,8 +2051,9 @@ impl Walk<'_> {
 
     /// H2 at edges of one length two of which span a tetrahedron: one edge after
     /// another. Where every link is connected and nothing dies, the first
-    /// triangle of each star is the one paired downwards in any order, and the
-    /// labels come out the same. Else all is taken back and the answer is false.
+    /// triangle of each star is the one paired with its edge, whatever the order
+    /// of the edges, and the labels come out the same. Else all is taken back
+    /// and the answer is false.
     fn one_after_another(
         &mut self,
         class: &[ClassEdge],
@@ -2065,7 +2108,9 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         if self.ratio < 1.0 || crowded {
             return None;
         }
-        // a third of what the columns would cost, or half a second
+        // `Stars::most`, in tetrahedra, and the budget of `together`, in
+        // triangles: by estimate a third of what the columns would cost, at
+        // least half a second; never tuned (docs/adr/0002)
         let most = (edges.len() as u64 * n as u64 / 32).max(1 << 22);
         let most = if crowded_too { u64::MAX } else { most };
         let words = width(n);

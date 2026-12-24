@@ -1,6 +1,7 @@
 // Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
 
-//! From a matrix to its bars: dimension 0, then the way the others go.
+//! The entry points `rips_dense` and `rips_sparse`, dimension 0, and the choice
+//! between the pass over the edges and the column reduction for the others.
 
 use super::{apparent, ColumnAssembler, MatrixReducer, Progress};
 use crate::matrix::cofacets::MAX_VERTICES;
@@ -18,8 +19,9 @@ use std::time::Duration;
 pub struct Options {
     /// The highest dimension wanted.
     pub max_dim: i32,
-    /// Longer edges are left out. An infinite one stands for the enclosing
-    /// radius of a dense matrix, past which nothing more happens.
+    /// Edges longer than this are left out. Infinity stands for the enclosing
+    /// radius of a dense matrix, past which nothing more happens, and for the
+    /// longest listed length of a sparse one.
     pub threshold: f32,
     /// Coefficients are taken modulo this prime, at most 251.
     pub modulus: i32,
@@ -63,8 +65,9 @@ fn scan_lengths(lengths: &[f32], threshold: f32) -> (f32, bool, usize, usize) {
     let (mut max_finite, mut has_non_finite) = (f32::NEG_INFINITY, false);
     let (mut count, mut zeros) = (0, 0);
     for block in lengths.chunks(4096) {
-        // Whole numbers of 32 bits only, so that it goes in wide registers: the
-        // bits of a float, but for the sign, are ordered as its size is.
+        // 32-bit integers only, so that the compiler vectorizes the loop.
+        // Without the sign bit, the bits of a float are ordered like its
+        // absolute value.
         let (mut here, mut finite, mut zero) = (0u32, 0u32, 0u32);
         let (mut above, mut below) = (-1i32, i32::MAX);
         for &d in block {
@@ -90,10 +93,10 @@ fn scan_lengths(lengths: &[f32], threshold: f32) -> (f32, bool, usize, usize) {
     (max_finite, has_non_finite, count, zeros)
 }
 
-/// Lists of neighbours pay for themselves only where pairs are really missing
-/// and the threshold cuts into the lengths that are there. A full matrix with
-/// one large value written in place of the missing pairs is not such a case:
-/// its rows are read faster than lists are searched.
+/// Lists of neighbours are made only where pairs are really missing and the
+/// threshold cuts into the lengths that are there. A full matrix with one large
+/// value written in place of the missing pairs is not such a case. What the
+/// lists are worth: docs/adr/0010.
 fn use_sparse_representation(threshold: f32, max_finite: f32, has_non_finite: bool) -> bool {
     threshold < max_finite && max_finite.is_finite() && has_non_finite
 }
@@ -103,13 +106,17 @@ pub fn rips_dense(dist: DenseDistanceMatrix, options: Options) -> Result<RipsRes
     let modulus = checked_options(&options)?;
     let threshold = match options.threshold {
         f32::MAX | f32::INFINITY => dist.enclosing_radius(),
-        finite => finite + 0.0, // -0.0 is 0.0
+        // -0.0 becomes 0.0: `Cofacets::new` adds 1 to the bits of the threshold
+        // to have the next larger number
+        finite => finite + 0.0,
     };
     let (max_finite, has_non_finite, num_edges, zeros) = scan_lengths(dist.distances(), threshold);
-    // Points that lie on one another are taken once. One zero per point is
-    // usual in a fuzzy neighbour graph, without any copies. A cocycle names the
-    // copies too, so they stay where cocycles are asked for, and below zero they
-    // are not joined.
+    // From dimension 1 on, points that lie on one another are taken once if
+    // only bars are wanted (docs/METHOD.md, "Copies of a point"). They are
+    // looked for if more than n pairs are at distance zero: in a fuzzy
+    // neighbour graph every point has one such neighbour that is no copy. A
+    // cocycle has values on the copies too, and below a threshold of zero
+    // nothing is joined.
     let given = dist.size();
     let bars_only = options.max_dim >= 1 && !options.cocycles;
     let dist = if zeros > given && threshold >= 0.0 && bars_only {
@@ -141,7 +148,7 @@ pub fn rips_sparse(
     options: Options,
 ) -> Result<RipsResults, String> {
     let modulus = checked_options(&options)?;
-    let threshold = options.threshold + 0.0; // -0.0 is 0.0
+    let threshold = options.threshold + 0.0; // -0.0 becomes 0.0, as above
     let mut dist = SparseDistanceMatrix::from_coo(rows, cols, values, n, threshold)?;
     if options.max_dim >= 1 {
         dist.check_lengths()?;
@@ -449,10 +456,10 @@ impl<M: DistanceMatrix> Ripser<M> {
             self.cocycles_by_dim[dim as usize] = cocycles;
 
             if !last {
-                // Assembly starts from the edges, longest first, and replaces
-                // the columns just reduced.
+                // free the old list before the new one is built
                 columns = Vec::new();
                 if dim == 1 {
+                    // the first assembly starts from the edges, longest first
                     simplices = (0..count).rev().map(edge_at).collect();
                 }
                 self.dist.fill_rows();
@@ -535,8 +542,6 @@ mod sparse_representation_tests {
         assert!(!use_sparse_representation(t, cap, false));
     }
 
-    /// A matrix that really is missing pairs, with the threshold below the
-    /// largest finite distance, still takes the sparse path.
     #[test]
     fn matrix_with_missing_pairs_takes_the_sparse_path() {
         let t = 200.287_49_f32;
@@ -544,8 +549,6 @@ mod sparse_representation_tests {
         assert!(use_sparse_representation(t, cap, true));
     }
 
-    /// A threshold at or above the largest finite distance never needs the
-    /// sparse representation, whatever the matrix looks like.
     #[test]
     fn threshold_at_or_above_max_finite_stays_dense() {
         let t = 200.287_49_f32;
@@ -554,7 +557,9 @@ mod sparse_representation_tests {
         assert!(!use_sparse_representation(500.0, t, true));
     }
 
-    /// An infinite `max_finite` makes the first clause vacuous.
+    /// `threshold < max_finite` then holds for every finite threshold, so
+    /// `is_finite` has to catch it. Only a guard: `scan_lengths` never returns
+    /// infinity.
     #[test]
     fn infinite_max_finite_stays_dense() {
         assert!(!use_sparse_representation(200.0, f32::INFINITY, true));

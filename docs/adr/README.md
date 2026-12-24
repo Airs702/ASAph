@@ -1,0 +1,51 @@
+# Decision records
+
+Why the engine is built the way it is: one short file for each decision, with
+the reasons, what else was tried, what it costs and where it is in the code. The
+code says what a thing does and what one must know to change it. A comment that
+needs a reason names the record, `docs/adr/0004`.
+
+| | Decision |
+|---|---|
+| [0001](0001-same-bytes.md) | Every route gives the bytes of the column reduction |
+| [0002](0002-one-pass-first.md) | One pass over the edges first, columns for the rest |
+| [0003](0003-labels-in-32-bits.md) | Labels of 32 bits, found by pairs of points |
+| [0004](0004-edge-sweep.md) | A column goes to the edge sweep after 16 additions |
+| [0005](0005-queue-of-a-column.md) | The queue of a column is our own heap, split when it is long |
+| [0006](0006-apparent-pairs.md) | Apparent pairs are left out in the last dimension |
+| [0007](0007-left-out.md) | What was left out of canns-lib |
+| [0008](0008-wide-registers.md) | The loops over rows of bits are written for wide registers |
+| [0009](0009-order-of-lengths.md) | Lengths are ordered by their bits and cleaned when they are read |
+| [0010](0010-reading-the-matrix.md) | The columns read a copy of the matrix by rows, 64 candidates at a time |
+| [0011](0011-packed-words.md) | Packed words, 8-byte edges with their own sort, unchecked reads |
+| [0012](0012-copies-and-switches.md) | Copies of a point are left out for bars; switches are for tests |
+
+## How to read the numbers
+
+- If nothing else is said, a time is informal: taken on the machine of
+  [benchmarks/README.md](../../benchmarks/README.md), on one thread, in one to
+  five runs, often beside other programs. "Formal" means by the rules of that
+  file. For numbers taken over from canns-lib, machine and threads were mostly
+  not written down.
+- Many numbers were measured on older engines, in which the column reduction did
+  nearly everything. They say why a thing was built, not what it is worth now:
+  today the columns do only what the pass over the edges does not take.
+- The matrices and the other programs are described in that file too. The 42
+  matrices from recordings are among its 60 for dimension 2; the two of
+  1,600 points are `Q_M1` and `Rday1_M2`. holos is named at the end of
+  [METHOD.md](../METHOD.md).
+- The formal times are in benchmarks/README.md, some others in
+  [WHY_FAST.md](../WHY_FAST.md) and in the comments of the first commit
+  (`git show 617545c:src/...`). The rest come from the notes of the
+  measurements, which are not part of this repository.
+- Where nothing was measured, the record says so.
+
+## How to add one
+
+- Write a record if the choice could have gone another way and neither the code
+  nor [METHOD.md](../METHOD.md) shows the reason. How the method works, and why
+  the results are the same, belongs in METHOD.md.
+- Take the next free number. Numbers are not used again. A decision that is
+  given up keeps its file, with "Replaced by NNNN" under the title.
+- Name files, functions and constants, not lines.
+- Give every number its date and machine, and say what was not measured.
