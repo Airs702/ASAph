@@ -228,7 +228,9 @@ informal look that took 4 to 16 % off the time, most on large inputs.
 - Above dimension 2, above the prime 127 and beyond 32,768 points the column
   reduction does the work, and it is much slower.
 - If many edges have the same length, as with rounded or integer distances,
-  dimension 2 goes by columns too, and with very many of them dimension 1.
+  dimension 2 goes by columns too. Dimension 1 does if more than 2^25 / n edges
+  share one length: among 4,000 points about 130 in one spot are enough, if
+  cocycles are wanted.
 - Many points in one spot make that worse. If more than n pairs of a dense matrix
   are at distance zero and no cocycles are wanted, such points are taken once,
   which changes no bar. With cocycles, or in a sparse matrix, all of them are
@@ -236,6 +238,9 @@ informal look that took 4 to 16 % off the time, most on large inputs.
   them different, took 19 minutes and 15 GB, and 2.5 s without cocycles (informal
   times, one thread, other jobs on the machine). Where the cocycles of dimension 1
   are enough, two calls do: `maxdim=2` without cocycles and `maxdim=1` with them.
+- The edge sweep can lose against plain columns. Inputs built for that took up to
+  12 times as long as with the sweep off (`ASAPH_SWEEP_AT=1000000000`); among
+  about 320 ordinary ones the worst took 1.7 times as long (informal times).
 - Purely random distance matrices are slow: thousands of classes are open at
   the same time.
 - Many points around one large cavity are slow too: 2,400 points on a sphere take
