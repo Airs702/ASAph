@@ -8,7 +8,7 @@
 //! length and for dimension 1 below a higher one. What they leave goes the
 //! way of Ripser, column by column: `assembly` lists the columns, `reduction`
 //! reduces them into `store`, `apparent` recognises the pairs that need no
-//! work, `sweep` finishes long columns without a queue of cofacets.
+//! work, `sweep` finishes long columns without a queue of all cofacets.
 
 pub mod algorithm;
 pub mod apparent;

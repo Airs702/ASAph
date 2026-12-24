@@ -9,15 +9,17 @@ New since 0.12.0:
 
 - Dimensions 1 and 2 in one pass over the edges, with cocycles, modulo primes
   up to 127 (`one_pass.rs`, `stars.rs`).
-- In the column reduction: long columns are finished without a queue of their
-  cofacets (`sweep.rs`), columns that are paired at once are not stored
+- Many points of a dense matrix that lie on one another are taken once if no
+  cocycles are wanted.
+- In the column reduction: long columns are finished without a queue of all
+  their cofacets (`sweep.rs`), columns that are paired at once are not stored
   (`apparent.rs`), and the queue is split by length.
 - Coefficients modulo the primes from 191 to 251 no longer overflow; larger
   moduli are refused.
 - Negative lengths and pairs with two lengths are refused; -0.0 and rounding
-  errors of zero count as zero.
-- With more than 16 points `maxdim` is at most 15. 0.12.0 went on until it met a
-  simplex of more than 16 points, and failed there.
+  errors of zero count as zero, and so does a threshold of -0.0.
+- With more than 16 points (copies left out do not count) `maxdim` is at most 15.
+  0.12.0 went on until it met a simplex of more than 16 points, and failed there.
 - `thresh=-inf` leaves out every edge. 0.12.0 took it for no threshold if many
   pairs were at distance infinity.
 - A command line program.

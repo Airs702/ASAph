@@ -135,6 +135,17 @@ def test_zero_with_a_minus_sign_is_zero(form, zero):
     assert everything(got) == everything(want)
 
 
+@pytest.mark.parametrize("form", [np.asarray, upper_entries])
+def test_a_threshold_of_minus_zero_is_zero(form):
+    """-log(1) is -0.0. Edges of length zero are up to it."""
+    d = form(tied_sphere())
+    for maxdim, coeff in ((1, 47), (2, 251), (3, 2)):
+        how = dict(maxdim=maxdim, coeff=coeff, distance_matrix=True, do_cocycles=True)
+        want = ripser(d, thresh=0.0, **how)
+        assert any(len(bars) for bars in want["dgms"][1:])
+        assert everything(ripser(d, thresh=-0.0, **how)) == everything(want)
+
+
 def test_what_is_no_distance_is_refused():
     d = circle(12)
     d[2, 5] = np.nan

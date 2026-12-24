@@ -480,7 +480,7 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
             let mut rounds = 0u64;
             loop {
                 // A column that has gone on for this long is finished by the
-                // edge sweep, which needs no queue of cofacets.
+                // edge sweep, which needs no queue of all cofacets.
                 if rounds == sweep_at
                     && pivot.get_index() != -1
                     && !matches!(owner, PivotOwner::Nobody)
@@ -581,16 +581,24 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
         }
 
         if stats() {
-            let swept = sweeper
-                .flatten()
-                .map_or((0, 0), |s| (s.columns, s.edges_walked));
+            let swept = sweeper.flatten().map_or((0, 0, 0, 0), |s| {
+                (
+                    s.columns,
+                    s.edges_walked,
+                    s.classes_by_edges,
+                    s.classes_by_column,
+                )
+            });
             eprintln!(
                 "COLUMNSTATS dim={dim} s={:.3} columns={total} pivots={} rounds={all_rounds} \
-                 swept_columns={} swept_edges={} swept_rounds={swept_rounds}",
+                 swept_columns={} swept_edges={} swept_rounds={swept_rounds} by_edges={} \
+                 by_column={}",
                 started.elapsed().as_secs_f64(),
                 pivots.len(),
                 swept.0,
-                swept.1
+                swept.1,
+                swept.2,
+                swept.3
             );
         }
         if let Some(tell) = progress {

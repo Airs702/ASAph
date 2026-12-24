@@ -3,7 +3,8 @@
 //! Switches read from the environment.
 //!
 //! Every fast path has one, so that two routes to the same answer can be
-//! compared without building twice. README.md lists them.
+//! compared without building twice. README.md lists them. Only the step that
+//! leaves out copies of points has none: a call with cocycles goes without it.
 
 /// What the variable asks for: `Some(true)`, `Some(false)`, or `None` when it
 /// is not set or says something else, so that a typing error keeps the default.

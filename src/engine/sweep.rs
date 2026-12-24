@@ -8,12 +8,14 @@
 //!   H1: triangle (e, x)       -> k + z(u,x) - z(v,x)
 //!   H2: tetrahedron (e, x, y) -> g(x,y) + c(x) - c(y)
 //! up to sign, `c(w)` being the coefficient of triangle (e, w) and `g` the
-//! terms of older triangles. Pivots appear in the same order, with the same
-//! owners and factors, as in the queue version, so bars and cocycles agree.
+//! terms of older triangles. Edges of equal length are taken together, with a
+//! queue of the simplices of that length. Pivots appear in the same order, with
+//! the same owners and factors, as in the queue version, so bars and cocycles
+//! agree.
 
 use super::reduction::{MatrixReducer, PivotOwner};
 use super::store::ColumnStore;
-use crate::matrix::DistanceMatrix;
+use crate::matrix::{Cofacets, DistanceMatrix};
 use crate::switches::number;
 use crate::types::{
     CoboundaryHeap, CoefficientT, DiameterEntryT, DiameterIndexT, IndexT, PivotVal, ShortEdge,
@@ -36,6 +38,19 @@ fn bits_of(e: &ShortEdge) -> u32 {
     (e.get_diameter() + 0.0).to_bits()
 }
 
+/// Where the class of edges of one length that begins at `i` ends. Mostly it is
+/// that one edge; a class of many is not walked for this.
+#[inline(always)]
+fn class_end(edges: &[ShortEdge], i: usize) -> usize {
+    let bits = bits_of(&edges[i]);
+    let mut step = 1;
+    while i + step < edges.len() && bits_of(&edges[i + step]) == bits {
+        step *= 2;
+    }
+    let to = edges.len().min(i + step);
+    i + edges[i..to].partition_point(|e| bits_of(e) == bits)
+}
+
 pub struct Sweeper {
     n: usize,
     words: usize,
@@ -44,7 +59,8 @@ pub struct Sweeper {
     /// near[x] = points joined to x by one of the first `filled` edges
     near: Vec<u64>,
     filled: usize,
-    /// H2: per vertex a, the (x > y, coefficient) of triangles {a, x, y} of z
+    /// Per vertex a, the terms of z at it. H2: (x > y, coefficient) of the
+    /// triangles {a, x, y}; H1: (x, x, coefficient) of the edges {a, x}
     links: Vec<Vec<(u32, u32)>>,
     linked: Vec<u16>,
     /// H1: z as an antisymmetric matrix
@@ -54,9 +70,12 @@ pub struct Sweeper {
     cset: Vec<u64>,
     gval: Vec<u8>,
     gset: Vec<u64>,
-    /// Columns it has finished, and the edges it walked for them.
+    /// Columns it has finished, the edges it walked for them, and the classes
+    /// of several edges it took from their edges and from the column.
     pub columns: u64,
     pub edges_walked: u64,
+    pub classes_by_edges: u64,
+    pub classes_by_column: u64,
 }
 
 #[inline(always)]
@@ -140,6 +159,8 @@ impl Sweeper {
             gset: vec![0; words],
             columns: 0,
             edges_walked: 0,
+            classes_by_edges: 0,
+            classes_by_column: 0,
         })
     }
 
@@ -161,9 +182,19 @@ impl Sweeper {
         }
     }
 
-    fn add_link(&mut self, t: [usize; 3], c: u32) {
-        let [a, b, d] = t; // a > b > d
-        for (w, x, y) in [(a, b, d), (b, a, d), (d, a, b)] {
+    /// Whether z has no term, apart from those in `own`, at the ends of edge `i`.
+    #[inline(always)]
+    fn no_term_at(&self, i: usize) -> bool {
+        let (u, v) = self.edges[i].ends();
+        self.links[u].is_empty() && self.links[v].is_empty()
+    }
+
+    /// A simplex of z: a triangle a > b > d, or an edge a > b (`d` is not read).
+    fn add_link(&mut self, dim: IndexT, [a, b, d]: [usize; 3], c: u32) {
+        let of_triangle = [(a, b, d), (b, a, d), (d, a, b)];
+        let of_edge = [(a, b, b), (b, a, a)];
+        let at: &[_] = if dim == 1 { &of_edge } else { &of_triangle };
+        for &(w, x, y) in at {
             if self.links[w].is_empty() {
                 self.linked.push(w as u16);
             }
@@ -325,7 +356,6 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         s.columns += 1;
         let start = (pivot.get_diameter() + 0.0).to_bits();
         let mut i = s.edges.partition_point(|e| bits_of(e) < start);
-        s.fill_to(i);
         s.reset_column();
         if c.dim == 1 && s.z.is_empty() {
             s.z = vec![0; s.n * s.words * 64];
@@ -334,47 +364,63 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         // the diameter is done
         let mut own: Vec<([usize; 3], u32)> = Vec::new();
         for e in c.reduction.plain_entries() {
-            let k = e.get_coefficient() as u32;
-            if c.dim == 1 {
-                let (a, b) = edge_ends(e.get_index());
-                s.add_z(a, b, k);
-            } else {
-                let t = self.unrank3(e.get_index());
-                if (e.get_diameter() + 0.0).to_bits() == start {
-                    own.push((t, k));
-                } else {
-                    s.add_link(t, k);
-                }
-            }
+            self.add_term(s, c.dim, *e, start, &mut own);
         }
         let mut g: Older = Vec::new();
         let mut buf = Vec::new();
         while i < s.edges.len() {
-            let bits = bits_of(&s.edges[i]);
-            let mut j = i + 1;
-            while j < s.edges.len() && bits_of(&s.edges[j]) == bits {
-                j += 1;
-            }
-            s.edges_walked += (j - i) as u64;
+            let j = class_end(&s.edges, i);
             let found = if j - i > 1 {
                 self.sweep_ties(s, c, i, j, &mut own, &mut buf)
-            } else if c.dim == 1 {
-                self.sweep_edge_h1(s, c, i, &mut buf)
             } else {
-                let r = self.sweep_edge_h2(s, c, i, &mut own, &mut g, &mut buf);
-                s.reset_edge();
-                r
+                s.edges_walked += 1;
+                if own.is_empty() && s.no_term_at(i) {
+                    None
+                } else if c.dim == 1 {
+                    s.fill_to(i);
+                    self.sweep_edge_h1(s, c, i, &mut own, &mut buf)
+                } else {
+                    s.fill_to(i);
+                    let r = self.sweep_edge_h2(s, c, i, &mut own, &mut g, &mut buf);
+                    s.reset_edge();
+                    r
+                }
             };
             if let Some(r) = found {
                 return r;
             }
             for (t, k) in own.drain(..) {
-                s.add_link(t, k);
+                s.add_link(c.dim, t, k);
             }
-            s.fill_to(j);
             i = j;
         }
         DiameterEntryT::new(-1.0, -1, 0)
+    }
+
+    /// Note one more term of z. One of the length `bits`, the current one,
+    /// waits in `own` until that length is done.
+    #[inline(always)]
+    fn add_term(
+        &self,
+        s: &mut Sweeper,
+        dim: IndexT,
+        e: DiameterEntryT,
+        bits: u32,
+        own: &mut Vec<([usize; 3], u32)>,
+    ) {
+        let k = e.get_coefficient() as u32;
+        let t = if dim == 1 {
+            let (a, b) = edge_ends(e.get_index());
+            s.add_z(a, b, k);
+            [a, b, 0]
+        } else {
+            self.unrank3(e.get_index())
+        };
+        if (e.get_diameter() + 0.0).to_bits() == bits {
+            own.push((t, k));
+        } else {
+            s.add_link(dim, t, k);
+        }
     }
 
     #[inline(always)]
@@ -383,6 +429,7 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         s: &mut Sweeper,
         c: &mut Column,
         i: usize,
+        own: &mut Vec<([usize; 3], u32)>,
         buf: &mut Vec<DiameterEntryT>,
     ) -> Option<DiameterEntryT> {
         let (bits, (u, v)) = (bits_of(&s.edges[i]), s.edges[i].ends());
@@ -410,6 +457,7 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
             if c.apparent && top(&s.near[u * words..][..words], &s.near[v * words..][..words]) == x
             {
                 s.add_z(u, v, p - r);
+                own.push(([u, v, 0], p - r));
                 let idx = self.rank([u, v, 0, 0], 2);
                 c.reduction.push(DiameterEntryT::new(
                     f32::from_bits(bits),
@@ -434,8 +482,7 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
                     self.stored_simplices(c, pv, have, buf);
                     for e in buf.iter() {
                         c.reduction.push(*e);
-                        let (a, b) = edge_ends(e.get_index());
-                        s.add_z(a, b, e.get_coefficient() as u32);
+                        self.add_term(s, 1, *e, bits, own);
                     }
                 }
             }
@@ -572,7 +619,7 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
                                     add_c(s, t, k);
                                     continue;
                                 }
-                                s.add_link(t, k);
+                                s.add_link(2, t, k);
                                 for (a, o) in [(u, v), (v, u)] {
                                     let Some(q) = t.iter().position(|&z| z == a) else {
                                         continue;
@@ -598,7 +645,33 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         None
     }
 
+    /// The cofacets of `simplex` whose diameter is the length `bits`.
+    #[inline(always)]
+    fn cofacets_of_length(
+        &self,
+        simplex: DiameterEntryT,
+        dim: IndexT,
+        bits: u32,
+        mut found: impl FnMut(DiameterEntryT),
+    ) {
+        let diam = f32::from_bits(bits);
+        let (dist, binom, p) = (self.dist, self.binomial_coeff, self.modulus);
+        Cofacets::new(simplex, dim, dist, binom, p, diam).for_each_under(diam, |f, _| {
+            if (f.get_diameter() + 0.0).to_bits() == bits {
+                let (index, k) = (f.get_index(), f.get_coefficient());
+                found(DiameterEntryT::new(diam, index, k));
+            }
+            true
+        });
+    }
+
     /// Several edges share the length: queue the simplices of this diameter.
+    ///
+    /// They are found from the edges of the class, each with the terms at its
+    /// two ends, or from the terms of the column, each with all the points,
+    /// whichever looks like less work. A class can hold nearly every edge, when
+    /// many points are the same or the lengths take a few values only. It is
+    /// not walked then for a column of a few terms.
     #[inline(never)]
     fn sweep_ties(
         &self,
@@ -612,75 +685,54 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         let (words, p, n) = (s.words, s.p, s.n);
         let bits = bits_of(&s.edges[i]);
         let diam = f32::from_bits(bits);
-        s.fill_to(j);
-        let rows = self.dist.rows();
-        let is_r = |a: usize, b: usize| (rows[a * n + b] + 0.0).to_bits() == bits;
-        let mut q: BinaryHeap<DiameterEntryT> = BinaryHeap::new();
-        let spread = |e: DiameterEntryT, q: &mut BinaryHeap<DiameterEntryT>| {
-            let mut it = self.cofacets(e, c.dim);
-            while it.has_next(true) {
-                let f = it.next();
-                if (f.get_diameter() + 0.0).to_bits() == bits {
-                    q.push(DiameterEntryT::new(
-                        diam,
-                        f.get_index(),
-                        f.get_coefficient(),
-                    ));
-                }
+        let mut found = Vec::new();
+        let terms = c.reduction.plain_entries();
+        // An edge takes about as long as 8 points of a term (measured on the
+        // machine of the timings; 4 to 32 hardly differ). A queue that was split
+        // shows only part of its terms.
+        if c.reduction.is_plain() && terms.len() * n < 8 * (j - i) {
+            s.classes_by_column += 1;
+            for &e in terms {
+                self.cofacets_of_length(e, c.dim, bits, |f| found.push(f));
             }
-        };
-        for e in i..j {
-            let (u, v) = s.edges[e].ends();
-            if c.dim == 1 {
-                let stride = words * 64;
-                for w in 0..words {
-                    let mut m = s.near[u * words + w] & s.near[v * words + w];
-                    while m != 0 {
-                        let x = w * 64 + m.trailing_zeros() as usize;
-                        m &= m - 1;
-                        // count a triangle once: from the first of its tied edges
-                        let me = (u, v);
-                        if (is_r(u, x) && (u.max(x), u.min(x)) < me)
-                            || (is_r(v, x) && (v.max(x), v.min(x)) < me)
+        } else if own.is_empty() && (i..j).all(|e| s.no_term_at(e)) {
+            s.edges_walked += (j - i) as u64;
+        } else {
+            s.fill_to(j);
+            s.edges_walked += (j - i) as u64;
+            s.classes_by_edges += 1;
+            let rows = self.dist.rows();
+            let is_r = |a: usize, b: usize| (rows[a * n + b] + 0.0).to_bits() == bits;
+            for e in i..j {
+                let (u, v) = s.edges[e].ends();
+                for (a, w) in [(u, v), (v, u)] {
+                    let nw = &s.near[w * words..][..words];
+                    for &(key, k) in &s.links[a] {
+                        let (x, y) = ((key >> 16) as usize, (key & 0xffff) as usize);
+                        // count a term once: from the first of its tied edges
+                        if !(bit(nw, x) & bit(nw, y))
+                            || (x < a && is_r(x, w))
+                            || (y < a && is_r(y, w))
                         {
                             continue;
                         }
-                        let r = (s.z[v * stride + u] as u32 + s.z[u * stride + x] as u32 + p
-                            - s.z[v * stride + x] as u32)
-                            % p;
-                        if r != 0 {
-                            let k = neg_if(v < x && x < u, r, p);
-                            q.push(DiameterEntryT::new(
-                                diam,
-                                self.rank([u, v, x, 0], 3),
-                                k as CoefficientT,
-                            ));
-                        }
-                    }
-                }
-                continue;
-            }
-            for (a, w) in [(u, v), (v, u)] {
-                let nw = &s.near[w * words..][..words];
-                for &(key, k) in &s.links[a] {
-                    let (x, y) = ((key >> 16) as usize, (key & 0xffff) as usize);
-                    if bit(nw, x) & bit(nw, y) && !(x < a && is_r(x, w)) && !(y < a && is_r(y, w)) {
-                        let k = neg_if((a < w) ^ (x < w) ^ (y < w), k, p);
-                        q.push(DiameterEntryT::new(
-                            diam,
-                            self.rank([a, w, x, y], 4),
-                            k as CoefficientT,
-                        ));
+                        let (index, odd) = if c.dim == 1 {
+                            (self.rank([a, w, x, 0], 3), (a < w) ^ (x < w))
+                        } else {
+                            (self.rank([a, w, x, y], 4), (a < w) ^ (x < w) ^ (y < w))
+                        };
+                        let k = neg_if(odd, k, p) as CoefficientT;
+                        found.push(DiameterEntryT::new(diam, index, k));
                     }
                 }
             }
+            for &(t, k) in own.iter() {
+                let index = self.rank([t[0], t[1], t[2], 0], c.dim as usize + 1);
+                let e = DiameterEntryT::new(diam, index, k as CoefficientT);
+                self.cofacets_of_length(e, c.dim, bits, |f| found.push(f));
+            }
         }
-        for &(t, k) in own.iter() {
-            spread(
-                DiameterEntryT::new(diam, self.rank([t[0], t[1], t[2], 0], 3), k as CoefficientT),
-                &mut q,
-            );
-        }
+        let mut q = BinaryHeap::from(found);
         while let Some(mut e) = q.pop() {
             let mut k = e.get_coefficient() as u32;
             while q.peek().is_some_and(|f| f.get_index() == e.get_index()) {
@@ -703,21 +755,33 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
             q.push(e);
             for f in buf.iter() {
                 c.reduction.push(*f);
-                spread(*f, &mut q);
-                let k = f.get_coefficient() as u32;
-                if c.dim == 1 {
-                    let (a, b) = edge_ends(f.get_index());
-                    s.add_z(a, b, k);
-                } else {
-                    let t = self.unrank3(f.get_index());
-                    if (f.get_diameter() + 0.0).to_bits() == bits {
-                        own.push((t, k));
-                    } else {
-                        s.add_link(t, k);
-                    }
-                }
+                self.cofacets_of_length(*f, c.dim, bits, |g| q.push(g));
+                self.add_term(s, c.dim, *f, bits, own);
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_class_ends_where_the_length_changes() {
+        for sizes in [vec![1, 1, 2, 3, 1], vec![40, 1, 1000, 2], vec![1], vec![7]] {
+            let mut edges = Vec::new();
+            for (k, &size) in sizes.iter().enumerate() {
+                for _ in 0..size {
+                    let zero = if edges.len() % 2 == 0 { 0.0 } else { -0.0 };
+                    edges.push(ShortEdge::new(if k == 0 { zero } else { k as f32 }, 2, 1));
+                }
+            }
+            for i in 0..edges.len() {
+                let bits = bits_of(&edges[i]);
+                let one_by_one = (i..edges.len()).find(|&j| bits_of(&edges[j]) != bits);
+                assert_eq!(class_end(&edges, i), one_by_one.unwrap_or(edges.len()));
+            }
+        }
     }
 }

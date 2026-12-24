@@ -133,6 +133,42 @@ impl DenseDistanceMatrix {
         &self.distances
     }
 
+    /// Without points that are copies of a later one: as far from every point as
+    /// it is, so at distance zero from it. The bars stay the same, one by one and
+    /// in order (docs/METHOD.md, "Copies of a point").
+    pub fn without_copies(self) -> Self {
+        let n = self.size;
+        let mut is_copy = vec![false; n];
+        // Enough for the copies alone, and rows that differ mostly do so at once.
+        // If they use it up, copies stay, which changes no bar.
+        let mut steps = 2 * n * n;
+        for j in 1..n {
+            let row = &self.distances[row_start(j)..row_start(j + 1)];
+            for i in (0..j).filter(|&i| row[i] == 0.0) {
+                if !is_copy[i] && steps > 0 {
+                    let equal = |&k: &usize| self.get(i, k) == self.get(j, k);
+                    let same = (0..n).take_while(equal).count();
+                    is_copy[i] = same == n;
+                    steps = steps.saturating_sub(same);
+                }
+            }
+        }
+        let kept: Vec<usize> = (0..n).filter(|&i| !is_copy[i]).collect();
+        if kept.len() == n {
+            return self;
+        }
+        let mut distances = Vec::with_capacity(row_start(kept.len()));
+        for (k, &i) in kept.iter().enumerate() {
+            distances.extend(kept[..k].iter().map(|&j| self.get(i, j)));
+        }
+        Self {
+            distances,
+            size: kept.len(),
+            rows: Vec::new(),
+            cuts_short: false,
+        }
+    }
+
     /// The distance within which one point has all the others. Past it the
     /// complex is a cone over that point, and nothing is born or dies.
     pub fn enclosing_radius(&self) -> f32 {
@@ -269,6 +305,29 @@ mod tests {
         let rounded = lower(vec![1.0, -0.0, -1e-7]).unwrap();
         assert!(rounded.distances().iter().all(|d| d.is_sign_positive()));
         assert_eq!(rounded.distances(), [1.0, 0.0, 0.0]);
+    }
+
+    /// Of points 0 to 5 the groups are {0, 2, 5}, {1, 4} and {3}.
+    #[test]
+    fn the_last_copy_of_a_point_stays() {
+        let group = [0, 1, 0, 2, 1, 0];
+        let between = [[0.0, 3.0, 4.0], [3.0, 0.0, 5.0], [4.0, 5.0, 0.0]];
+        let matrix = |change: Option<(usize, usize)>| {
+            let entry = |j: usize, i: usize| {
+                let other = change == Some((j, i));
+                between[group[j]][group[i]] + if other { 1.0 } else { 0.0 }
+            };
+            DenseDistanceMatrix::from_upper_triangle(6, entry).unwrap()
+        };
+        // 3, 4, 5 stay: (4, 3), (5, 3), (5, 4)
+        let few = matrix(None).without_copies();
+        assert_eq!((few.size(), few.distances()), (3, &[5.0, 4.0, 3.0][..]));
+        // 0 and 1 are no copies any more, nor is 1 of 4; 2 is one of 5
+        let few = matrix(Some((0, 1))).without_copies();
+        assert_eq!(few.size(), 5);
+        assert_eq!(few.distances()[0], 4.0);
+        let single = DenseDistanceMatrix::from_lower_triangle(vec![]).unwrap();
+        assert_eq!(single.without_copies().size(), 1);
     }
 
     /// Both lists of edges are one list.

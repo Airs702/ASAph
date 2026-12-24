@@ -8,11 +8,13 @@ import numpy as np
 import pytest
 
 from asaph import ripser
-from inputs import KINDS, everything, upper_entries
+from inputs import KINDS, everything, lengths, torus, upper_entries
 
 COLUMNS = {"ASAPH_ONE_PASS_H1": "0"}
 NO_SWEEP = {**COLUMNS, "ASAPH_SWEEP_AT": "1000000000"}
 SHORT_QUEUES = {"ASAPH_BUCKET_AT": "2", "ASAPH_BUCKETS": "8"}
+# in one dimension, equal lengths taken from their edges and from the column
+BOTH_WAYS = "by_edges=[1-9].*by_column=[1-9]"
 
 # switches, and what stderr says of the route they lead to
 ROUTES = {
@@ -29,7 +31,11 @@ ROUTES = {
         {**COLUMNS, "ASAPH_APPARENT": "1", "ASAPH_APPARENT_PAR": "0"},
         "COLUMNSTATS dim=1",
     ),
-    "sweep at once": ({**COLUMNS, "ASAPH_SWEEP_AT": "0"}, "swept_columns=[1-9]"),
+    "sweep at once": ({**COLUMNS, "ASAPH_SWEEP_AT": "0"}, "dim=1 .*" + BOTH_WAYS),
+    "sweep at once, split queues": (
+        {**COLUMNS, "ASAPH_SWEEP_AT": "0", **SHORT_QUEUES},
+        "dim=2 .*" + BOTH_WAYS,
+    ),
     "no sweep": (NO_SWEEP, "swept_columns=0"),
     "no sweep, split queues": ({**NO_SWEEP, **SHORT_QUEUES}, "swept_columns=0"),
     "no sweep, split queues, no table": (
@@ -81,7 +87,50 @@ def test_routes_agree(route, prime, monkeypatch, capfd):
                 assert got == want, (name, how)
                 heard += bool(re.search(sign, capfd.readouterr().err))
     # large primes always go by columns, and are not swept
-    assert heard or (prime == 251 and sign in ("STARSTATS", "swept_columns=[1-9]"))
+    assert heard or (prime == 251 and (sign == "STARSTATS" or BOTH_WAYS in sign))
+
+
+def test_few_lengths_are_not_walked_for_every_column(monkeypatch, capfd):
+    """Every edge shares its length with thousands here. A column of a few terms
+    has to do without them."""
+    d = lengths(torus(200, np.random.default_rng(14), 0.1))
+    d = np.ceil(d / d.max() * 3)
+    how = dict(maxdim=2, coeff=47, distance_matrix=True, do_cocycles=True)
+    monkeypatch.setenv("ASAPH_ONE_PASS_H1", "0")
+    monkeypatch.setenv("ASAPH_SWEEP_AT", "0")
+    monkeypatch.setenv("ASAPH_STATS", "1")
+    got = ripser(d, **how)
+    swept = re.findall(r"swept_columns=(\d+) swept_edges=(\d+)", capfd.readouterr().err)
+    assert len(swept) == 2
+    for columns, edges in swept:
+        assert int(columns) > 10 and int(edges) < got["num_edges"]
+    monkeypatch.setenv("ASAPH_SWEEP_AT", NO_SWEEP["ASAPH_SWEEP_AT"])
+    assert everything(ripser(d, **how)) == everything(got)
+
+
+@pytest.mark.parametrize("prime", [2, 47])
+def test_copies_of_a_point_change_no_bar(prime, capfd):
+    """Without cocycles only one of the points that lie on one another is taken,
+    with cocycles all of them are."""
+    rng = np.random.default_rng(15)
+    for kind, make in KINDS.items():
+        heard = 0
+        for n, maxdim in ((20, 1), (12, 2), (5, 3)):
+            once = make(n, rng)
+            for factor in (1.0, 0.5):
+                which = rng.integers(0, n, 4 * n)
+                d = once[np.ix_(which, which)]
+                # one that is a copy but for one length
+                d[0, 1] = d[1, 0] = d[0, 1] * factor
+                for thresh in (np.inf, float(np.quantile(d[np.isfinite(d)], 0.7)), -1.0):
+                    how = dict(maxdim=maxdim, coeff=prime, thresh=thresh, distance_matrix=True)
+                    capfd.readouterr()
+                    got = ripser(d, verbose=True, **how)
+                    heard += "copies of others" in capfd.readouterr().err
+                    want = ripser(d, do_cocycles=True, **how)
+                    assert everything(got)[0] == everything(want)[0], (kind, factor, how)
+                    assert got["num_edges"] == want["num_edges"]
+        assert heard == 12, kind
 
 
 @pytest.mark.parametrize("prime", [2, 3, 127])

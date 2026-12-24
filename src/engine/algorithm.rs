@@ -58,13 +58,14 @@ fn checked_options(o: &Options) -> Result<CoefficientT, String> {
 }
 
 /// The largest finite length (minus infinity if there is none), whether one is
-/// not finite, and how many are up to the threshold.
-fn scan_lengths(lengths: &[f32], threshold: f32) -> (f32, bool, usize) {
-    let (mut max_finite, mut has_non_finite, mut count) = (f32::NEG_INFINITY, false, 0);
+/// not finite, how many are up to the threshold, and how many are zero.
+fn scan_lengths(lengths: &[f32], threshold: f32) -> (f32, bool, usize, usize) {
+    let (mut max_finite, mut has_non_finite) = (f32::NEG_INFINITY, false);
+    let (mut count, mut zeros) = (0, 0);
     for block in lengths.chunks(4096) {
         // Whole numbers of 32 bits only, so that it goes in wide registers: the
         // bits of a float, but for the sign, are ordered as its size is.
-        let (mut here, mut finite) = (0u32, 0u32);
+        let (mut here, mut finite, mut zero) = (0u32, 0u32, 0u32);
         let (mut above, mut below) = (-1i32, i32::MAX);
         for &d in block {
             let size = (d.to_bits() & 0x7fff_ffff) as i32;
@@ -72,10 +73,12 @@ fn scan_lengths(lengths: &[f32], threshold: f32) -> (f32, bool, usize) {
             let negative = d.to_bits() as i32 >> 31;
             here += (d <= threshold) as u32;
             finite += is_finite as u32;
+            zero += (size == 0) as u32;
             above = above.max(if is_finite { size | negative } else { -1 });
             below = below.min(if is_finite { size } else { i32::MAX });
         }
         count += here as usize;
+        zeros += zero as usize;
         has_non_finite |= finite < block.len() as u32;
         if above >= 0 {
             max_finite = max_finite.max(f32::from_bits(above as u32));
@@ -84,7 +87,7 @@ fn scan_lengths(lengths: &[f32], threshold: f32) -> (f32, bool, usize) {
             max_finite = max_finite.max(-f32::from_bits(below as u32));
         }
     }
-    (max_finite, has_non_finite, count)
+    (max_finite, has_non_finite, count, zeros)
 }
 
 /// Lists of neighbours pay for themselves only where pairs are really missing
@@ -100,9 +103,24 @@ pub fn rips_dense(dist: DenseDistanceMatrix, options: Options) -> Result<RipsRes
     let modulus = checked_options(&options)?;
     let threshold = match options.threshold {
         f32::MAX | f32::INFINITY => dist.enclosing_radius(),
-        finite => finite,
+        finite => finite + 0.0, // -0.0 is 0.0
     };
-    let (max_finite, has_non_finite, num_edges) = scan_lengths(dist.distances(), threshold);
+    let (max_finite, has_non_finite, num_edges, zeros) = scan_lengths(dist.distances(), threshold);
+    // Points that lie on one another are taken once. One zero per point is
+    // usual in a fuzzy neighbour graph, without any copies. A cocycle names the
+    // copies too, so they stay where cocycles are asked for, and below zero they
+    // are not joined.
+    let given = dist.size();
+    let bars_only = options.max_dim >= 1 && !options.cocycles;
+    let dist = if zeros > given && threshold >= 0.0 && bars_only {
+        dist.without_copies()
+    } else {
+        dist
+    };
+    if options.verbose && dist.size() < given {
+        let copies = given - dist.size();
+        eprintln!("asaph: {copies} of {given} points left out, copies of others");
+    }
     if use_sparse_representation(threshold, max_finite, has_non_finite) {
         let sparse = SparseDistanceMatrix::from_dense(&dist, threshold);
         drop(dist);
@@ -123,13 +141,14 @@ pub fn rips_sparse(
     options: Options,
 ) -> Result<RipsResults, String> {
     let modulus = checked_options(&options)?;
-    let mut dist = SparseDistanceMatrix::from_coo(rows, cols, values, n, options.threshold)?;
+    let threshold = options.threshold + 0.0; // -0.0 is 0.0
+    let mut dist = SparseDistanceMatrix::from_coo(rows, cols, values, n, threshold)?;
     if options.max_dim >= 1 {
         dist.check_lengths()?;
     }
     // A pair that is not listed is infinitely far apart. Without a finite
     // threshold its triangles would enter the filtration at infinity.
-    let threshold = options.threshold.min(dist.longest_edge());
+    let threshold = threshold.min(dist.longest_edge());
     let listed = rows.iter().zip(cols).zip(values);
     let edges = listed.filter(|&((i, j), &d)| i < j && d <= threshold);
     let num_edges = edges.count();
@@ -499,6 +518,7 @@ mod sparse_representation_tests {
                         finite.fold(f32::NEG_INFINITY, |m, &d| m.max(d)),
                         lengths.iter().any(|d| !d.is_finite()),
                         lengths.iter().filter(|&&d| d <= threshold).count(),
+                        lengths.iter().filter(|&&d| d == 0.0).count(),
                     );
                     assert_eq!(super::scan_lengths(&lengths, threshold), plain);
                 }

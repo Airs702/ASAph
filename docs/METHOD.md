@@ -75,6 +75,35 @@ does and classes appear or disappear at one of them at most, or all links are
 connected and nothing ends. Otherwise their triangles and tetrahedra are listed,
 sorted and taken one by one.
 
+## Copies of a point
+
+Points can lie on one another: as far from every point as the other, and at
+distance zero. From dimension 1 on, if no cocycles are wanted, only the last
+point of such a group in a dense matrix is taken
+(`DenseDistanceMatrix::without_copies`). The bars stay the same, one by one and
+in order, for every threshold from zero up. (Below zero no points are joined, and
+nothing is left out.)
+
+Let r send every point to the last one of its group. A simplex s and its image
+r(s) have the same diameter, and r(s) comes no later than s: its index is not
+lower, and of equal lengths the higher index is first. If two points of s fall on
+one, r(s) counts as zero. So r takes the chains of every step of the filtration
+to chains of the same step, cycles to cycles and boundaries to boundaries, with
+last points only. If a simplex s of last points is the latest one in a chain c,
+it is also the latest one in r(c). So the step at which s opens a class and the
+step at which that class ends are the same with and without the copies. All other
+bars have length zero: s and r(s) lie together in a simplex of the same diameter,
+so both complexes have the same homology at every length. Bars are listed by the
+simplex that opens them, and leaving points out does not change the order of the
+others.
+
+This does not hold for cocycles. They have values on the copies too, and which
+one the column reduction gives depends on them. So with cocycles all points
+stay. Copies are looked for only if more than n pairs are at distance zero: in a
+fuzzy neighbour graph every point has one such neighbour, which is no copy. The
+search ends after 2 n^2 comparisons. Then some copies may stay, and the bars are
+the same again: those of the last points, by the same argument.
+
 ## When the columns are used
 
 The input goes to the column reduction (`src/engine/reduction.rs`, with
@@ -90,15 +119,17 @@ The input goes to the column reduction (`src/engine/reduction.rs`, with
   one pass if possible),
 - the triangles and tetrahedra to be listed for equal lengths become too many,
   or more than 2^25 different lists of values come up. Then the work done so far
-  is lost; in the worst case met in the tests the run took twice the time of the
-  columns alone.
+  is lost; the worst case met in the tests was a small one, 0.5 s against 0.1 s
+  for the columns alone.
 
 The column reduction is that of Ripser: the coboundary matrix, longest simplex
 first, with clearing and with apparent pairs left out. After 16 additions a
 column of dimension 1 or 2 is finished by the *edge sweep*, which keeps the
 column but not its coboundary and finds the next pivot by walking the edges.
-That needs a dense matrix of at most 16,384 points, a finite threshold and a
-prime up to 127; elsewhere the queue of the coboundary stays.
+Where many edges share a length, it finds the simplices of that length from
+these edges or from the column, whichever looks like less work. The sweep needs a
+dense matrix of at most 16,384 points, a finite threshold and a prime up to 127;
+elsewhere the queue of the coboundary stays.
 
 ## What it costs
 

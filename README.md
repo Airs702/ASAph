@@ -109,11 +109,27 @@ cocycle; there was no difference:
 | GUDHI | 1,393 inputs |
 | PCPH and ripser-forest, modulo 2 | the 539 comparisons of the timing, on 525 matrices |
 
-These comparisons were made before the project got its name; since then only
-names have changed. The renamed build was compared with the one before it, byte
-for byte, on 13,728 random inputs with the switches below in 13 settings, and in
-2,000 calls on the 500 matrices of the timing: no difference. `cargo test` and
-`pytest` pass.
+These comparisons were made before the project got its name. The renamed build
+was compared with the one before it, byte for byte, on 13,780 random inputs with
+the switches below in 13 settings, and in 2,000 calls on the 500 matrices of the
+timing: no difference.
+
+Since the timing the engine has changed in two places, for data in which many
+edges have the same length or many points lie in one spot. The changes were
+compared byte for byte too, without a difference:
+
+- The edge sweep no longer walks all edges of one length for every column, and it
+  passes over edges that no term of the column touches. Compared with the build
+  before it and with canns-lib 0.12.0 on 11,880 random inputs, two thirds of them
+  with many equal lengths, in 6 settings of the switches; and with the build
+  before it on the 500 matrices, by columns and by the normal way.
+- Points that lie on one another are taken once if no cocycles are wanted. The
+  bars were compared with canns-lib 0.12.0, and with those of a call with
+  cocycles, on 19,217 random inputs, 8,731 of them with points left out.
+  [docs/METHOD.md](docs/METHOD.md) has the proof.
+
+The normal way takes as long as before: 1.00 times, in the median over the 500
+matrices (informal, the two builds in turns). `cargo test` and `pytest` pass.
 
 Not checked: the engine has not been run on an Apple processor. The path that it
 takes there was tried on the timing machine, on 47,397 random inputs and 126
@@ -213,12 +229,19 @@ informal look that took 4 to 16 % off the time, most on large inputs.
   reduction does the work, and it is much slower.
 - If many edges have the same length, as with rounded or integer distances,
   dimension 2 goes by columns too, and with very many of them dimension 1.
+- Many points in one spot make that worse. If more than n pairs of a dense matrix
+  are at distance zero and no cocycles are wanted, such points are taken once,
+  which changes no bar. With cocycles, or in a sparse matrix, all of them are
+  taken, and dimension 2 can need very long and much memory: 1,200 points, 373 of
+  them different, took 19 minutes and 15 GB, and 2.5 s without cocycles (informal
+  times, one thread, other jobs on the machine). Where the cocycles of dimension 1
+  are enough, two calls do: `maxdim=2` without cocycles and `maxdim=1` with them.
 - Purely random distance matrices are slow: thousands of classes are open at
   the same time.
 - Many points around one large cavity are slow too: 2,400 points on a sphere take
   10.6 s, as many in a ball 0.16 s (informal times).
-- The highest prime is 251. With more than 16 points the highest dimension is
-  15.
+- The highest prime is 251. With more than 16 points (copies left out do not
+  count) the highest dimension is 15.
 
 ## Where things are
 
