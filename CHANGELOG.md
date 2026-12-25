@@ -16,8 +16,9 @@ New since 0.12.0:
   (`apparent.rs`), and the queue is split by length.
 - Reading, cleaning and sorting the lengths takes fewer walks over the memory.
   From 2,897 points on it is shared among threads if `RAYON_NUM_THREADS` asks for
-  more than one. On Linux the engine asks for large pages. By Sichao He;
-  docs/adr/0013 to 0020.
+  more than one. On Linux the engine asks for large pages. In dimension 1 the
+  pass asks one byte a point whether it has a label. By Sichao He; docs/adr/0013
+  to 0021.
 - Coefficients modulo the primes from 191 to 251 no longer overflow; larger
   moduli are refused.
 - Negative lengths and pairs with two lengths are refused; -0.0 and rounding

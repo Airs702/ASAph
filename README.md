@@ -129,18 +129,20 @@ too, without a difference:
   cocycles, on 19,217 random inputs, 8,731 of them with points left out.
   [docs/METHOD.md](docs/METHOD.md) has the proof.
 - Reading, cleaning and sorting the lengths takes fewer walks over the memory,
-  and large matrices share it among threads if more than one is asked for.
-  Compared with the build before it: the program on 436 matrices of the timing
-  in dimension 1 and 60 in dimension 2, in 33 settings on matrices of 3,000
-  to 12,000 points and in 682 on small, strange and broken files and pipes; calls
-  from Python on 13,135 random inputs and on the matrices of the timing, with
-  cocycles; on 1 to 16 threads.
+  large matrices share it among threads if more than one is asked for, and the
+  pass looks at one byte to see whether a point has a label. Compared with the
+  build before it: the program on 436 matrices of the timing in dimension 1 and
+  60 in dimension 2, in 27 settings on matrices of 3,000 to 12,000 points and in
+  682 on small, strange and broken files and pipes; calls from Python on
+  30,147 random inputs and on the matrices of the timing, with cocycles; on 1
+  to 16 threads.
 
 The first two changes left the time of ordinary matrices as it was, 1.00 times
-in the median over the 500. The third takes 7 to 11 % off in dimension 1 and 4 to
-6 % in dimension 2 on one thread, and with eight threads a third or more in
-dimension 1 at 12,000 points (medians of two trials, informal, the builds in
-turns, other programs running). `cargo test` and `pytest` pass.
+in the median over the 500. The third takes 7 to 12 % off in dimension 1 and 4 to
+6 % in dimension 2 on one thread, and with eight threads a third to a half in
+dimension 1 at 12,000 points (informal: the medians of three trials, the last one
+of this build, the builds in turns, other programs running). `cargo test` and
+`pytest` pass.
 
 Not checked: the engine has not been run on an Apple processor. The path that it
 takes there was tried on the timing machine, on 47,397 random inputs and in 126
