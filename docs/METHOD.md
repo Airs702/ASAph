@@ -181,7 +181,8 @@ time, as for random distances. Those are slower here than in ripser-forest. PCPH
 computes modulo 2 only; compared with it they are faster here modulo 2 and
 slower modulo 47.
 
-The pass runs on one thread.
+One thread sweeps the edges. With the `parallel` feature, the final step can use
+several threads to write out the cocycles of dimension 2.
 
 ## Where the ideas come from
 

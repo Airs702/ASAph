@@ -32,8 +32,8 @@ returns a dictionary of the same form.
 On 57 distance matrices of at most 1,200 points, most of them from neural
 recordings, a call up to dimension 2 takes 0.042 s on one thread, and 0.050 s
 with cocycles. On the same matrices ripser.py takes 58 s, and giotto-ph 6.2 s on
-16 threads (medians, December 2026). The two newest programs that were timed,
-PCPH and ripser-forest, take 2.9 and 6.3 times as long as the program of ASAph. On
+16 threads (medians, December 2026). In the formal timing, PCPH and
+ripser-forest take 2.9 and 6.3 times as long as the program of ASAph. On
 purely random distances ripser-forest is far ahead.
 
 - [Everything it can do, and its limits](https://github.com/Airs702/ASAph#what-it-can-do)

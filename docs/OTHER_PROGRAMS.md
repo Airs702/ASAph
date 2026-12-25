@@ -11,9 +11,12 @@ without its diagonals. Two AI assistants did this one after the other, the secon
 with the task to refute the first. If a mark is wrong or out of date, please say
 so.
 
-[Perseus](https://github.com/viditnanda/Perseus) 6, which is new too, was not looked
-at. The front page shows eight of the ten programs, the first six rows and the times.
-What the rows ask for:
+We tried [Perseus](https://github.com/viditnanda/Perseus) 6.1 informally.
+[The method](METHOD.md#where-the-ideas-come-from) describes its shortcut. It falls
+outside this feature comparison and the formal timing.
+
+The front page shows eight of the ten programs, the first six rows and the times.
+Each row covers one feature.
 
 - *cocycles*, *cycles*: one for every bar, handed to the user. ASAph gives
   cocycles from dimension 1 on.
@@ -26,7 +29,8 @@ What the rows ask for:
   the diagonal of a sparse matrix.
 - *threads*: several for one matrix, to find and to reduce the columns. ASAph has
   threads that read, sort and look for columns; one reduces them, and one does the
-  pass over the edges. 🟡 also for several matrices side by side.
+  pass over the edges. Several can write out the cocycles of dimension 2 at the end.
+  🟡 also for several matrices side by side.
 - *other filtrations*: an option or a function for another filtration than that of
   plain distances. The flag complex of any weighted graph can be given to each of
   these programs as a matrix, so it does not count here.

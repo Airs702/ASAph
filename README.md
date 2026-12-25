@@ -49,7 +49,7 @@ needs Rust; see [Build](#build). Python 3.15 is not supported yet.
 | Points | dimension 1 alone: up to 600,160, if memory and time allow; with dimension 2 up to 30,495, with dimension 3 up to 5,337, then fewer | 3 to 32,768, with dimension 2 up to 30,495 |
 | Equal lengths | any number | few in dimension 2, more in dimension 1 |
 | Threshold | any length; a pair that a sparse matrix does not list is never joined; for infinite distances see [Limits](#limits) | yes |
-| Threads | as many as wanted to sort a large matrix and to look for the columns, up to eight to read a file, one to reduce the columns | one, after the reading and sorting |
+| Threads | as many as wanted to sort a large matrix and to look for the columns, up to eight to read a file, one to reduce the columns | one for the edge sweep, several possible for H2 cocycle output |
 | Use from | Python, with the arguments of ripser.py; Rust; the command line, for bars | all three |
 
 What the last column does not cover goes through the column reduction. The result
@@ -86,9 +86,9 @@ begins and ends, other filtrations, a reduction on several threads, an
 approximation for many points, and like the seven beside it, a GPU. The general
 library among them is GUDHI.
 
-The versions are those of 25 December 2026. Perseus 6, which is new too and had a
-narrower form of the main shortcut before ([docs/METHOD.md](docs/METHOD.md)), is
-neither listed nor timed.
+The versions are those of 25 December 2026. Perseus 6 appears in
+[the history of the method](docs/METHOD.md#where-the-ideas-come-from). We tried it
+informally and left it out of the table and the formal timing.
 [docs/OTHER_PROGRAMS.md](docs/OTHER_PROGRAMS.md) says for every mark where it was
 seen. It has more rows, on interfaces, packages, threads and other filtrations, has
 Ripser and Ripser++ too (the second runs on a GPU), and names what these programs
@@ -167,16 +167,19 @@ and Ripser++ leave out bars:
 
 | Compared with | Inputs |
 |---|---|
-| canns-lib 0.12.0, bars and cocycles bit for bit | 159 runs on real matrices |
+| canns-lib 0.12.0, bars and cocycles bit for bit | 159 runs on matrices from recordings, simulations and synthetic examples |
 | its own column reduction, bit for bit | 122,805 random inputs, 448 at the limits of the method, 44 real matrices in dimension 2 |
 | a reduction written from the textbook | 163,015 small inputs |
 | GUDHI | 1,393 inputs |
 | PCPH and ripser-forest, modulo 2 | 539 comparisons on 525 matrices |
 
-These comparisons were made with the first build, of 2026-12-23, which is also the
-one that was timed; those with PCPH and ripser-forest with the trial build just
-before it. Every change since then was compared byte for byte with the build before
-it, again without a difference:
+Most of these checks used the first build timed on 2026-12-23.
+For PCPH and ripser-forest we compared all 539 cases bar by bar with an earlier
+trial build and repeated 508 of them with the first build. The remaining 31
+covered larger matrices and public datasets.
+
+We checked each later change against the preceding build. The results agreed
+byte for byte in each check.
 
 - The renaming of the project: 13,780 random inputs with the switches below in 13
   settings, and 2,000 calls on 500 matrices, most of them those of the timing.
@@ -334,13 +337,16 @@ For the column reduction: `ASAPH_SWEEP_AT` (16), `ASAPH_BUCKET_QUEUE`
 (65536), `ASAPH_APPARENT_PAR` (1), `ASAPH_ROW_READS` (1) and
 `ASAPH_BLOCK_SCAN` (1, read once per process).
 
-The pass over the edges is one thread. By columns, as many threads as
-`RAYON_NUM_THREADS` allows, all processors if it is not set, look for the columns, and
-one reduces them. As many sort the edges of a sparse matrix. What comes before the pass
-over a dense matrix is shared among threads only if `RAYON_NUM_THREADS` asks for more
-than one and the matrix has 2,897 points or more: the edges are counted and sorted by
-all of them, and the program reads its file with up to eight. A matrix from Python
-is copied by one thread. The result is the same either way.
+One thread sweeps the edges. At the end, the engine can use several threads to
+write out the cocycles of dimension 2. It can also use them to sort the edges of a
+sparse matrix and to find columns. One thread reduces the columns. Set
+`RAYON_NUM_THREADS` to limit the pool, which defaults to the number of logical
+processors.
+
+For a dense matrix, parallel preparation requires at least 2,897 points and an
+explicit setting of `RAYON_NUM_THREADS` greater than one. All those threads count
+and sort the edges, and up to eight read the file. One thread copies a matrix
+from Python. The result is the same either way.
 
 On Linux with glibc 2.35 or newer, `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, set
 before the program or Python starts, puts large arrays on large pages. In one

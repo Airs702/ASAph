@@ -4,7 +4,7 @@ Formal timing of 2026-12-23. ASAph is the first build of this repository, of tha
 on one thread, coefficients modulo 47; the
 [front page](../README.md#are-the-results-right) says what has changed since. The two
 newest engines beside it, PCPH and ripser-forest, know modulo 2 only and give no
-cocycles. Perseus 6 was not timed.
+cocycles. We tried Perseus 6 separately, outside this formal timing.
 
 **Dimension 2.** On all 57 matrices, 56 of 1,200 points and one of 499, ASAph is
 the fastest of the engines measured: 0.048 s in the median, PCPH 0.141 s,
@@ -85,10 +85,15 @@ axes are logarithmic. The numbers are in the tables "more points".
   Ubuntu 22.04, glibc 2.35; large pages off. Rust 1.100.1, g++ 11.4. The GPU is
   an NVIDIA A100 with 80 GB.
 
-The bars of ASAph, PCPH and ripser-forest were compared: modulo 2 they are equal
-in all 539 comparisons. Modulo 47 and modulo 2 differ in 9 of the 536 that were
-run with both. This is a property of the data, not an error; on the five that
-ripser.py was tried on, it gives the same two answers. Of the older engines Ripser
+Modulo 2, the bars of the trial build agreed with PCPH and ripser-forest in
+all 539 comparisons. We repeated 508 of these comparisons bar by bar with the
+first build and found the same agreement. The other 31 came from the sets
+`size1`, `size2`, `big2`, `pub1` and `pub2`.
+
+We also compared the bars modulo 47 with those modulo 2. The trial build
+gave different answers in 9 of 536 cases and the first build in the same 9
+of 539 cases. The choice of field matters here. We checked five of the nine
+cases with ripser.py, which gave the same two answers. Of the older engines Ripser
 has one bar less on one of the 436 matrices, and giotto-ph, in two of three runs, on
 one of the seven that no table lists (see [Matrices](#matrices)). Ripser++ leaves out
 the bars that never end.
