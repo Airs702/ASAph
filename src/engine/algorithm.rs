@@ -112,9 +112,7 @@ pub fn rips_dense(dist: DenseDistanceMatrix, options: Options) -> Result<RipsRes
     let modulus = checked_options(&options)?;
     let threshold = match options.threshold {
         f32::MAX | f32::INFINITY => dist.enclosing_radius(),
-        // -0.0 becomes 0.0: `Cofacets::new` adds 1 to the bits of the threshold
-        // to have the next larger number
-        finite => finite + 0.0,
+        finite => finite,
     };
     let lengths = dist.distances();
     let (max_finite, has_non_finite, num_edges, zeros) =
@@ -156,14 +154,13 @@ pub fn rips_sparse(
     options: Options,
 ) -> Result<RipsResults, String> {
     let modulus = checked_options(&options)?;
-    let threshold = options.threshold + 0.0; // -0.0 becomes 0.0, as above
-    let mut dist = SparseDistanceMatrix::from_coo(rows, cols, values, n, threshold)?;
+    let mut dist = SparseDistanceMatrix::from_coo(rows, cols, values, n, options.threshold)?;
     if options.max_dim >= 1 {
         dist.check_lengths()?;
     }
     // A pair that is not listed is infinitely far apart. Without a finite
     // threshold its triangles would enter the filtration at infinity.
-    let threshold = threshold.min(dist.longest_edge());
+    let threshold = options.threshold.min(dist.longest_edge());
     let listed = rows.iter().zip(cols).zip(values);
     let edges = listed.filter(|&((i, j), &d)| i < j && d <= threshold);
     let num_edges = edges.count();
@@ -178,6 +175,11 @@ fn run<M: DistanceMatrix>(
     num_edges: usize,
 ) -> Result<RipsResults, String> {
     let dim_max = options.max_dim as IndexT;
+    // -0.0 becomes 0.0: `Cofacets::new` adds 1 to the bits of the threshold to
+    // have the next larger number. This has to come after the last minimum:
+    // `f32::min` may return a zero of either sign, so the compiler leaves out a
+    // `+ 0.0` before it (docs/adr/0009).
+    let threshold = threshold + 0.0;
     let mut ripser = Ripser::new(dist, dim_max, threshold, 1.0, modulus, options.cocycles)?;
     ripser.verbose = options.verbose;
     ripser.progress = options.progress;

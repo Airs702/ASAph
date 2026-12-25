@@ -40,8 +40,15 @@ Every new way into the engine must clean too, thresholds included. The threshold
 was forgotten at first: -0.0 gave wrong bars or a run without an end until
 2026-12-24.
 
+A zero becomes positive by `+ 0.0`, and that has to come after `f32::min` and
+`f32::max`, not before. They may return a zero of either sign, so the compiler
+(Rust 1.100) leaves out a `+ 0.0` whose result only goes into one of them. On x86
+the right zero came out all the same. On ARM a threshold of -0.0 with a sparse
+matrix gave wrong bars until 2026-12-25; the first run of the tests on a Mac
+found it.
+
 ## Where
 
 `ROUNDING` in `src/matrix/mod.rs` and the readers in `src/matrix/`;
-`DiameterEntryT` in `src/types/primitives.rs`; `rips_dense` and `rips_sparse` in
-`src/engine/algorithm.rs`.
+`DiameterEntryT` in `src/types/primitives.rs`; `run` in
+`src/engine/algorithm.rs` for the threshold.

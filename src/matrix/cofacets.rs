@@ -164,7 +164,7 @@ pub struct Cofacets<'a, M> {
     /// finite threshold, which rejects the cofacet. Under an infinite threshold
     /// it is infinity: nothing is rejected, but the maximum cannot grow any
     /// more. The threshold must not be -0.0, which has a negative number as the
-    /// next one by its bits; `rips_dense` and `rips_sparse` see to that.
+    /// next one by its bits; `run` in `engine/algorithm.rs` sees to that.
     reject_at: ValueT,
     cut_short: bool,
 }
