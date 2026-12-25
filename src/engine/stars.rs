@@ -30,7 +30,7 @@
 //! Dey & Maria, "The compressed annotation matrix" (2013).
 
 use super::one_pass::{
-    applies, ClassEdge, Code, Event, Labels, Outcome, Pairs, Rows, Walk, MAX_LISTED, SMALL_CLASS,
+    ClassEdge, Code, Event, Labels, Outcome, Pairs, Rows, Walk, MAX_LISTED, SMALL_CLASS,
 };
 use super::reduction::MatrixReducer;
 use super::Progress;
@@ -2102,7 +2102,7 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
     ) -> Option<(Outcome, Stars)> {
         let edges = self.sorted_edges.as_deref()?;
         let n = self.n as usize;
-        let equal = applies(edges, n, self.modulus)?;
+        let equal = self.applies?;
         let crowded = !first_only && !crowded_too && equal > CROWDED * edges.len();
         if self.ratio < 1.0 || crowded {
             return None;
@@ -2269,8 +2269,12 @@ mod tests {
                     r.cocycles_by_dim[1..].to_vec(),
                 );
                 let binom = BinomialCoeffTable::new(n as IndexT, 5).unwrap();
-                let edges = m.short_edges_under_threshold(threshold).map(Arc::new);
-                let by_edges = MatrixReducer::new(&m, threshold, 1.0, p, &binom, edges);
+                let sorted = m.short_edges_under_threshold(threshold);
+                let applies = sorted
+                    .as_deref()
+                    .and_then(|edges| crate::engine::one_pass::applies(edges, n, p));
+                let edges = sorted.map(Arc::new);
+                let by_edges = MatrixReducer::new(&m, threshold, 1.0, p, &binom, edges, applies);
                 let pass = |cocycles: bool, slow: bool| -> Option<Flat> {
                     let first_only = top == 1;
                     let (mut one, two) =

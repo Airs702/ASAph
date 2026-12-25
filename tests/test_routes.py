@@ -7,7 +7,7 @@ import re
 import numpy as np
 import pytest
 
-from asaph import ripser
+from asaph import ripser, ripser_batch
 from inputs import KINDS, everything, lengths, torus, upper_entries
 
 COLUMNS = {"ASAPH_ONE_PASS_H1": "0"}
@@ -208,6 +208,35 @@ def test_what_is_read_once(switch, value, monkeypatch):
     monkeypatch.setenv(switch, value)
     with multiprocessing.get_context("spawn").Pool(1) as pool:
         assert pool.apply(_columns, (d,)) == want
+
+
+@pytest.mark.parametrize("prime", [2, 47])
+def test_a_batch_gives_the_bytes_of_the_calls_one_after_another(prime):
+    """`ripser_batch` prepares every matrix first and runs the passes over the
+    edges side by side: the bars and the cocycles are those of the calls one
+    after the other."""
+    rng = np.random.default_rng(31)
+    xs = [make(n, rng) for make in KINDS.values() for n in (9, 30)]
+    for maxdim in (1, 2):
+        how = dict(maxdim=maxdim, coeff=prime, distance_matrix=True, do_cocycles=True)
+        want = [everything(ripser(x, **how)) for x in xs]
+        for workers in (1, 4):
+            got = ripser_batch(xs, workers=workers, **how)
+            assert [everything(g) for g in got] == want, (workers, maxdim)
+
+
+def test_a_batch_takes_sparse_matrices_and_arguments_of_their_own():
+    """A matrix of a batch may be sparse and have arguments that differ from
+    those of the others."""
+    rng = np.random.default_rng(32)
+    d = KINDS["torus"](40, rng)
+    keep = np.isfinite(d) & (rng.random(d.shape) < 0.8)
+    xs = [upper_entries(d, keep), d, upper_entries(d)]
+    own = [{"thresh": 0.8}, {}, {"thresh": 1.1, "do_cocycles": True}]
+    how = dict(maxdim=1, coeff=47, distance_matrix=True)
+    want = [everything(ripser(x, **{**how, **o})) for x, o in zip(xs, own)]
+    got = ripser_batch(xs, workers=2, per_matrix=own, **how)
+    assert [everything(g) for g in got] == want
 
 
 def _columns(d):

@@ -26,6 +26,7 @@
 #[cfg(not(target_pointer_width = "64"))]
 compile_error!("ASAph needs a 64-bit system");
 
+mod batch;
 mod engine;
 mod matrix;
 #[cfg(feature = "python")]
@@ -36,7 +37,11 @@ mod testing;
 mod types;
 mod utils;
 
-pub use engine::{rips_dense, rips_sparse, Options, Progress};
+pub use batch::{batch, Batch};
+pub use engine::{
+    prepare_dense, prepare_sparse, rips_dense, rips_sparse, run_prepared, Options, Prepared,
+    Progress,
+};
 pub use matrix::DenseDistanceMatrix;
 #[doc(hidden)]
 pub use switches::read_threads;

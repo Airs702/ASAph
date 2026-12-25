@@ -9,7 +9,7 @@ from threading import Barrier
 import numpy as np
 import pytest
 
-from asaph import _core, ripser
+from asaph import _core, ripser, ripser_batch
 from inputs import KINDS, everything, upper_entries
 
 FORMS = {"dense": np.asarray, "sparse": upper_entries}
@@ -126,3 +126,69 @@ def test_a_refused_call_leaves_nothing_behind():
         with pytest.raises(ValueError, match="prime"):
             pool.submit(ripser, d, 2, np.inf, 4, True).result()
         assert pool.submit(compute, d).result() == want
+def test_a_batch_beside_single_calls():
+    """A batch has pools of its own: calls beside it give what they give
+    alone."""
+    rng = np.random.default_rng(26)
+    xs = [KINDS[kind](90, rng) for kind in ("sphere", "torus", "rounded sphere")]
+    want = [compute(x) for x in xs]
+    gate = Barrier(4)
+
+    def one_batch():
+        gate.wait()
+        how = dict(maxdim=2, coeff=47, distance_matrix=True, do_cocycles=True)
+        return [everything(g) for g in ripser_batch(xs, **how)]
+
+    def one_call(k):
+        gate.wait()
+        return compute(xs[k])
+
+    with ThreadPoolExecutor(4) as pool:
+        batched = pool.submit(one_batch)
+        calls = [pool.submit(one_call, k) for k in range(3)]
+        assert batched.result() == want
+        assert [call.result() for call in calls] == want
+
+
+def test_a_batch_reports_every_matrix():
+    """Every matrix of a batch reports its own progress."""
+    rng = np.random.default_rng(27)
+    xs = [KINDS["sphere"](60, rng) for _ in range(3)]
+    seen = []
+
+    def tell(job, done, total, what):
+        seen.append((job, done, total))
+
+    settings = [(2, np.inf, 47, True, False)] * 3
+    got = _core.ripser_batch(xs, settings, tell, 0.0, 2)
+    assert [everything(g) for g in got] == [compute(x) for x in xs]
+    assert {job for job, _, _ in seen} == {0, 1, 2}
+    for job in range(3):
+        last = [event for event in seen if event[0] == job][-1]
+        assert last[1] == last[2]
+
+
+def test_progress_bars_of_a_batch(capfd):
+    pytest.importorskip("tqdm")
+    rng = np.random.default_rng(28)
+    xs = [KINDS["sphere"](60, rng) for _ in range(3)]
+    how = dict(maxdim=2, coeff=47, distance_matrix=True)
+    want = [everything(ripser(x, **how)) for x in xs]
+    got = ripser_batch(xs, progress_bar=True, progress_update_interval=0.0, **how)
+    assert [everything(g) for g in got] == want
+    # tqdm writes the last state of a bar twice
+    assert capfd.readouterr().err.count("100%") >= 3
+
+
+def test_a_refused_matrix_is_named_and_the_others_are_computed():
+    d = KINDS["sphere"](40, np.random.default_rng(29))
+    want = compute(d)
+    with pytest.raises(ValueError, match="1 of 3 matrices failed: 1: .*prime"):
+        ripser_batch(
+            [d, d, d],
+            maxdim=2,
+            coeff=47,
+            distance_matrix=True,
+            per_matrix=[{}, {"coeff": 4}, {}],
+        )
+    assert compute(d) == want

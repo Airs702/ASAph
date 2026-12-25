@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released
+
+- Several matrices at once, prepared on all the cores and then computed one on
+  one thread each: `batch` in the library, `ripser_batch` in Python, several
+  files on the command line.
+
 ## 1.0.0, 2026-12-25
 
 The first release: the persistent cohomology engine of canns-lib 0.12.0 as a

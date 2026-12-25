@@ -4,6 +4,7 @@
 
 `ripser` takes the arguments of the function of that name in ripser.py and
 returns a dictionary of the same form, so it can be used in its place.
+`ripser_batch` does that for a list of matrices at once.
 """
 
 import os
@@ -21,7 +22,7 @@ except ImportError as error:
         "the compiled part of asaph is missing: build it with 'maturin develop --release'"
     ) from error
 
-__all__ = ["ripser"]
+__all__ = ["ripser", "ripser_batch"]
 __version__ = _core.__version__
 
 
@@ -94,17 +95,8 @@ def ripser(
     if n_perm is not None:
         warnings.warn("n_perm is not implemented and is ignored")
 
-    if not distance_matrix:
-        if X.ndim == 2 and X.shape[0] == X.shape[1] and metric != "precomputed":
-            warnings.warn("X is square, but its rows are taken as points: distance_matrix is False")
-        dm = _pairwise_distances(X, metric=metric, **metric_options)
-    elif X.shape[0] == X.shape[1]:
-        dm = X
-    else:
-        raise ValueError("Distance matrix is not square")
+    dm, thresh = _distance_matrix(X, distance_matrix, metric, metric_options, thresh, verbose)
     n = dm.shape[0]
-    if thresh == np.inf and not sparse.issparse(dm):
-        thresh = _leave_out_missing_pairs(dm, verbose)
 
     progress = _ProgressBar() if progress_bar else None
     options = (
@@ -132,6 +124,121 @@ def ripser(
         "idx_perm": np.arange(n),
         "r_cover": 0.0,
     }
+
+
+def _distance_matrix(X, distance_matrix, metric, metric_options, thresh, verbose):
+    """The distance matrix to compute with, and the threshold that goes with it."""
+    if not distance_matrix:
+        if X.ndim == 2 and X.shape[0] == X.shape[1] and metric != "precomputed":
+            warnings.warn("X is square, but its rows are taken as points: distance_matrix is False")
+        dm = _pairwise_distances(X, metric=metric, **metric_options)
+    elif X.shape[0] == X.shape[1]:
+        dm = X
+    else:
+        raise ValueError("Distance matrix is not square")
+    if thresh == np.inf and not sparse.issparse(dm):
+        thresh = _leave_out_missing_pairs(dm, verbose)
+    return dm, thresh
+
+
+def ripser_batch(
+    Xs,
+    maxdim=1,
+    thresh=np.inf,
+    coeff=2,
+    distance_matrix=False,
+    do_cocycles=False,
+    metric="euclidean",
+    n_perm=None,
+    verbose=False,
+    progress_bar=False,
+    progress_update_interval=3.0,
+    *,
+    metric_p=2.0,
+    workers=None,
+    per_matrix=None,
+):
+    """What `ripser` gives for every X in Xs, in the order of Xs.
+
+    Every matrix is read, cleaned and sorted first, on all the cores; the passes
+    over the edges follow, one matrix on one thread each. The bars and the
+    cocycles are those of the calls one after the other.
+
+    Parameters
+    ----------
+    Xs : list
+        What `ripser` takes, once for every matrix.
+    maxdim, thresh, coeff, distance_matrix, do_cocycles, metric, n_perm, verbose
+        As in `ripser`, for every matrix.
+    progress_bar : bool
+        Show a progress bar for every matrix, if tqdm is installed.
+    progress_update_interval : float
+        Seconds between two updates of a bar.
+    metric_p : float
+        The exponent for metric="minkowski", at least 1.
+    workers : int
+        How many matrices are computed at the same time; the cores by default.
+    per_matrix : list of dict
+        For every matrix, the arguments that differ from those above, for
+        example a `thresh` of its own.
+
+    Returns
+    -------
+    list of dict
+        What `ripser` returns, once for every X.
+
+    Raises
+    ------
+    ValueError
+        Where a matrix is refused, as in `ripser`. A matrix that cannot be
+        copied is refused before any other is computed; one that the batch
+        refuses does not stop the others, and the message names every matrix
+        that was.
+    """
+    Xs = list(Xs)
+    metric, metric_options = _metric(metric, metric_p)
+    if n_perm is not None:
+        warnings.warn("n_perm is not implemented and is ignored")
+    shared = dict(maxdim=maxdim, thresh=thresh, coeff=coeff, do_cocycles=do_cocycles, verbose=verbose)
+    own = [{}] * len(Xs) if per_matrix is None else list(per_matrix)
+    if len(own) != len(Xs):
+        raise ValueError("per_matrix needs one entry for every matrix")
+    jobs, settings, matrices = [], [], []
+    for X, overrides in zip(Xs, own):
+        unknown = set(overrides) - set(shared)
+        if unknown:
+            raise TypeError(f"unknown arguments for a matrix: {sorted(unknown)}")
+        how = {**shared, **overrides}
+        if not isinstance(X, np.ndarray) and not sparse.issparse(X):
+            X = np.array(X)
+        dm, how["thresh"] = _distance_matrix(
+            X, distance_matrix, metric, metric_options, how["thresh"], how["verbose"]
+        )
+        if sparse.issparse(dm):
+            jobs.append((*_entries(dm), dm.shape[0]))
+        else:
+            # float64 is read as it is, anything else goes through float32
+            dtype = np.float64 if dm.dtype == np.float64 else np.float32
+            jobs.append(np.require(dm, dtype, "A"))
+        settings.append(tuple(how[name] for name in shared))
+        matrices.append(dm)
+    bars = [_ProgressBar(k) if progress_bar else None for k in range(len(jobs))]
+
+    def tell(job, done, total, what):
+        bars[job](done, total, what)
+
+    try:
+        results = _core.ripser_batch(
+            jobs, settings, tell if progress_bar else None, progress_update_interval, workers or 0
+        )
+    finally:
+        for bar in bars:
+            if bar is not None:
+                bar.close()
+    return [
+        {**result, "dperm2all": dm, "idx_perm": np.arange(dm.shape[0]), "r_cover": 0.0}
+        for result, dm in zip(results, matrices)
+    ]
 
 
 def _metric(metric, p):
@@ -209,8 +316,9 @@ def _entries(dm):
 class _ProgressBar:
     """Shows with tqdm, where it is installed, what the engine reports."""
 
-    def __init__(self):
+    def __init__(self, position=None):
         self.bar = None
+        self.position = position
         try:
             from tqdm import tqdm
         except ImportError:
@@ -225,7 +333,9 @@ class _ProgressBar:
         if self.bar is None:
             if done > 0:
                 return
-            self.bar = self.tqdm(total=total, unit="step")
+            # a line of its own, where several matrices report at once
+            place = {} if self.position is None else {"position": self.position}
+            self.bar = self.tqdm(total=total, unit="step", **place)
         self.bar.n = done
         self.bar.set_description(what)
         if done >= total:

@@ -1,6 +1,9 @@
-//! The bars of a distance matrix in a file.
+//! The bars of the distance matrices in files.
 
-use asaph::{rips_dense, DenseDistanceMatrix, Options, RipsResults};
+use asaph::{
+    batch, prepare_dense, rips_dense, run_prepared, Batch, DenseDistanceMatrix, Options,
+    RipsResults,
+};
 use std::fs::File;
 use std::io::{BufWriter, Read, Seek, Write};
 use std::process::ExitCode;
@@ -8,23 +11,26 @@ use std::str::FromStr;
 use std::time::Instant;
 
 const USAGE: &str = "\
-usage: asaph [options] FILE
+usage: asaph [options] FILE...
 
-FILE holds the lower triangle of a distance matrix as little-endian float32,
-row by row: (1, 0), (2, 0), (2, 1), (3, 0), ... One line per bar goes to the
-standard output: its dimension, birth and death.
+Every FILE holds the lower triangle of a distance matrix as little-endian
+float32, row by row: (1, 0), (2, 0), (2, 1), (3, 0), ... One line per bar goes
+to the standard output: its dimension, birth and death. With several files the
+bars of a file follow a line with its name.
 
   --dim D        highest dimension (1)
   --threshold T  leave out longer edges (the enclosing radius)
   --modulus P    coefficients modulo the prime P, at most 251 (2)
   --cocycles     compute representative cocycles too; only their size is told
+  --jobs N       compute N files at the same time (the cores)
   --quiet        do not print the bars
   --verbose      say on stderr what is being done";
 
 struct Request {
-    file: String,
+    files: Vec<String>,
     options: Options,
     quiet: bool,
+    jobs: usize,
 }
 
 fn number<T: FromStr>(name: &str, text: Option<String>) -> Result<T, String> {
@@ -36,33 +42,43 @@ fn number<T: FromStr>(name: &str, text: Option<String>) -> Result<T, String> {
 /// None when help is asked for.
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Request>, String> {
     let mut options = Options::default();
-    let (mut file, mut quiet) = (None, false);
+    let (mut files, mut quiet, mut jobs) = (Vec::new(), false, 0);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--dim" => options.max_dim = number(&arg, args.next())?,
             "--threshold" => options.threshold = number(&arg, args.next())?,
             "--modulus" => options.modulus = number(&arg, args.next())?,
             "--cocycles" => options.cocycles = true,
+            "--jobs" => {
+                jobs = number(&arg, args.next())?;
+                if jobs == 0 {
+                    return Err("--jobs needs a number above zero".to_string());
+                }
+            }
             "--quiet" => quiet = true,
             "--verbose" => options.verbose = true,
             "--help" | "-h" => return Ok(None),
             _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
-            _ if file.is_some() => return Err("more than one file".to_string()),
-            _ => file = Some(arg),
+            _ => files.push(arg),
         }
     }
-    let file = file.ok_or("no file")?;
+    if files.is_empty() {
+        return Err("no file".to_string());
+    }
     Ok(Some(Request {
-        file,
+        files,
         options,
         quiet,
+        jobs,
     }))
 }
 
+/// The lengths of the file `name`. The caller names the file in what it says
+/// of a failure.
 fn read(name: &str) -> Result<Vec<f32>, String> {
     // The file is the lengths, one little-endian float32 after the other,
     // read into their place (docs/adr/0015).
-    let failed = |e: std::io::Error| format!("{name}: {e}");
+    let failed = |e: std::io::Error| e.to_string();
     let mut file = File::open(name).map_err(failed)?;
     let metadata = file.metadata().map_err(failed)?;
     if !metadata.is_file() || metadata.len() == 0 {
@@ -79,7 +95,7 @@ fn read(name: &str) -> Result<Vec<f32>, String> {
                 return Ok(lengths);
             }
             if piece.len() % 4 != 0 {
-                return Err(format!("{name} is not a whole number of float32"));
+                return Err("not a whole number of float32".to_string());
             }
             let words = piece.chunks_exact(4);
             lengths.extend(words.map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
@@ -89,7 +105,7 @@ fn read(name: &str) -> Result<Vec<f32>, String> {
     let from = file.stream_position().map_err(failed)?;
     let bytes = metadata.len().saturating_sub(from);
     if bytes % 4 != 0 {
-        return Err(format!("{name} is not a whole number of float32"));
+        return Err("not a whole number of float32".to_string());
     }
     let count = (bytes / 4) as usize;
     let mut lengths = vec![0.0f32; count];
@@ -159,36 +175,118 @@ fn read_into(file: &mut File, block: &mut [u8], _threads: usize) -> std::io::Res
     file.read_exact(block)
 }
 
-fn print(results: &RipsResults) -> std::io::Result<()> {
-    let mut out = BufWriter::new(std::io::stdout().lock());
+fn print(out: &mut impl Write, results: &RipsResults) -> std::io::Result<()> {
     for (dim, bars) in results.births_and_deaths_by_dim.iter().enumerate() {
         for bar in bars {
             writeln!(out, "{dim} {} {}", bar.birth, bar.death)?;
         }
     }
-    out.flush()
+    Ok(())
 }
 
-fn run(request: Request) -> Result<(), String> {
-    let start = Instant::now();
-    let since = || start.elapsed().as_secs_f64() * 1e3;
-    let dist = DenseDistanceMatrix::from_lower_triangle(read(&request.file)?)?;
-    let read_in = since();
-    let cocycles = request.options.cocycles;
-    let results = rips_dense(dist, request.options)?;
-    let done = since();
-    if !request.quiet {
-        print(&results).map_err(|e| e.to_string())?;
-    }
-    let bars = results.births_and_deaths_by_dim.iter();
-    let bars: Vec<usize> = bars.map(Vec::len).collect();
-    eprint!("read {read_in:.1} ms, total {done:.1} ms, bars {bars:?}");
+/// What a computation gave, after its times: the bars by dimension, and the
+/// size of the cocycles where they were asked for.
+fn summary(results: &RipsResults, cocycles: bool) -> String {
+    let bars: Vec<usize> = results
+        .births_and_deaths_by_dim
+        .iter()
+        .map(Vec::len)
+        .collect();
+    let mut line = format!("bars {bars:?}");
     if cocycles {
         let numbers = results.flat_cocycles_by_dim.iter().flatten();
         let numbers: usize = numbers.map(Vec::len).sum();
-        eprint!(", cocycles {numbers} numbers");
+        line += &format!(", cocycles {numbers} numbers");
     }
-    eprintln!();
+    line
+}
+
+/// The bars of one file.
+fn run_one(name: &str, options: Options, quiet: bool) -> Result<(), String> {
+    let start = Instant::now();
+    let since = || start.elapsed().as_secs_f64() * 1e3;
+    let at = |e: String| format!("{name}: {e}");
+    let dist = DenseDistanceMatrix::from_lower_triangle(read(name)?).map_err(at)?;
+    let read_in = since();
+    let cocycles = options.cocycles;
+    let results = rips_dense(dist, options).map_err(at)?;
+    let done = since();
+    if !quiet {
+        let mut out = BufWriter::new(std::io::stdout().lock());
+        print(&mut out, &results)
+            .and_then(|()| out.flush())
+            .map_err(|e| at(e.to_string()))?;
+    }
+    eprintln!(
+        "read {read_in:.1} ms, total {done:.1} ms, {}",
+        summary(&results, cocycles)
+    );
+    Ok(())
+}
+
+/// The bars of every file: the files are read and prepared on all the cores,
+/// and the passes over the edges then run, one file on one thread each
+/// (docs/adr/0022). A file that fails is told of, the others are computed all
+/// the same.
+fn run_many(request: Request) -> Result<(), String> {
+    let start = Instant::now();
+    let Request {
+        files,
+        options,
+        quiet,
+        jobs,
+    } = request;
+    let cocycles = options.cocycles;
+    let outcomes = batch(
+        files.clone(),
+        Batch { workers: jobs },
+        |name| {
+            let started = Instant::now();
+            let dist = DenseDistanceMatrix::from_lower_triangle(read(&name)?)?;
+            let read_in = started.elapsed().as_secs_f64() * 1e3;
+            let prepared = prepare_dense(dist, &options)?;
+            let prepared_in = started.elapsed().as_secs_f64() * 1e3;
+            Ok((name, prepared, read_in, prepared_in))
+        },
+        |(name, prepared, read_in, prepared_in)| {
+            let started = Instant::now();
+            let results = run_prepared(prepared);
+            let run_in = started.elapsed().as_secs_f64() * 1e3;
+            Ok((name, results, read_in, prepared_in, run_in))
+        },
+    );
+    let mut out = BufWriter::new(std::io::stdout().lock());
+    let mut failed = 0;
+    for (name, outcome) in files.iter().zip(&outcomes) {
+        match outcome {
+            Ok((_, results, read_in, prepared_in, run_in)) => {
+                if !quiet {
+                    writeln!(out, "# {name}")
+                        .and_then(|()| print(&mut out, results))
+                        .map_err(|e| e.to_string())?;
+                }
+                eprintln!(
+                    "{name}: read {read_in:.1} ms, prepared {prepared_in:.1} ms, \
+                     run {run_in:.1} ms, {}",
+                    summary(results, cocycles)
+                );
+            }
+            Err(e) => {
+                failed += 1;
+                eprintln!("asaph: {name}: {e}");
+            }
+        }
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    eprintln!(
+        "asaph: {} of {} files in {:.1} ms",
+        files.len() - failed,
+        files.len(),
+        start.elapsed().as_secs_f64() * 1e3
+    );
+    if failed > 0 {
+        return Err(format!("{failed} of {} files failed", files.len()));
+    }
     Ok(())
 }
 
@@ -204,7 +302,11 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match run(request) {
+    let outcome = match request.files.as_slice() {
+        [file] => run_one(file, request.options, request.quiet),
+        _ => run_many(request),
+    };
+    match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("asaph: {e}");
