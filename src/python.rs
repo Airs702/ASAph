@@ -16,9 +16,9 @@ use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
+use std::sync::OnceLock;
 #[cfg(feature = "parallel")]
-use std::sync::Mutex;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// A square distance matrix as numpy holds it.
@@ -78,6 +78,12 @@ fn interval(seconds: f64) -> PyResult<Duration> {
         .map_err(|e| PyValueError::new_err(format!("progress_update_interval: {e}")))
 }
 
+/// What a matrix is refused for, with the matrix in front of the message:
+/// `matrix 1: NaN distance found at index 0`.
+fn refused<T, E: std::fmt::Display>(index: usize, result: Result<T, E>) -> PyResult<T> {
+    result.map_err(|e| PyValueError::new_err(format!("matrix {index}: {e}")))
+}
+
 /// What the engine reports to: `callback(done, total, what)`, or with the
 /// number of the matrix first for a batch. A display that fails must not cost
 /// the result.
@@ -88,7 +94,7 @@ fn progress_of(
 ) -> Option<Progress> {
     // `Py` is not `Clone` without the GIL: it is held here
     let callback = callback.map(|callback| callback.clone_ref(py))?;
-    Some(Arc::new(move |done, total, what| {
+    Some(Box::new(move |done, total, what| {
         Python::attach(|py| {
             let _ = match job {
                 Some(job) => callback.call1(py, (job, done, total, what)),
@@ -293,8 +299,8 @@ enum Item {
 /// matrix on one thread each (docs/adr/0022). `settings` holds what `ripser`
 /// takes for every matrix: `maxdim`, `thresh`, `coeff`, `do_cocycles`,
 /// `verbose`. Where the batch refuses a matrix, nothing is returned and the
-/// message names every matrix it refused. A matrix that cannot be copied is
-/// refused before the batch starts.
+/// message names every matrix it refused; a matrix that cannot be copied is
+/// refused before the batch starts, with its number in the message.
 #[pyfunction]
 #[pyo3(signature = (jobs, settings, progress_callback = None, progress_update_interval = 3.0, workers = 0))]
 fn ripser_batch<'py>(
@@ -322,15 +328,15 @@ fn ripser_batch<'py>(
     {
         let item = match job {
             Job::Square(Square::Single(d)) => {
-                Item::Dense(upper_triangle(&d, |x| x).map_err(PyValueError::new_err)?)
+                Item::Dense(refused(index, upper_triangle(&d, |x| x))?)
             }
             Job::Square(Square::Double(d)) => {
-                Item::Dense(upper_triangle(&d, |x| x as f32).map_err(PyValueError::new_err)?)
+                Item::Dense(refused(index, upper_triangle(&d, |x| x as f32))?)
             }
             Job::Sparse((i, j, v, n)) => Item::Sparse(
-                i.as_slice()?.to_vec(),
-                j.as_slice()?.to_vec(),
-                v.as_slice()?.to_vec(),
+                refused(index, i.as_slice())?.to_vec(),
+                refused(index, j.as_slice())?.to_vec(),
+                refused(index, v.as_slice())?.to_vec(),
                 n,
             ),
         };
@@ -350,9 +356,9 @@ fn ripser_batch<'py>(
             items,
             Batch { workers },
             |(item, options)| match item {
-                Item::Dense(dist) => prepare_dense(dist, &options),
+                Item::Dense(dist) => prepare_dense(dist, options),
                 Item::Sparse(rows, cols, values, n) => {
-                    prepare_sparse(&rows, &cols, &values, n, &options)
+                    prepare_sparse(&rows, &cols, &values, n, options)
                 }
             },
             |prepared| Ok(run_prepared(prepared)),
@@ -363,7 +369,7 @@ fn ripser_batch<'py>(
     for (index, outcome) in outcomes.into_iter().enumerate() {
         match outcome {
             Ok(result) => results.append(to_python(py, result)?)?,
-            Err(e) => failed.push(format!("{index}: {e}")),
+            Err(e) => failed.push(format!("matrix {index}: {e}")),
         }
     }
     if !failed.is_empty() {

@@ -261,7 +261,8 @@ returns a dictionary of the same form. What is different:
 the order of the list. Every matrix is read, cleaned and sorted first, on all
 the cores; the passes over the edges follow, one matrix on one thread each.
 `workers` says how many matrices are computed at the same time, `per_matrix`
-gives a matrix arguments of its own.
+gives a matrix arguments of its own: `maxdim`, `thresh`, `coeff`, `do_cocycles`
+or `verbose`.
 
 ## Rust and the command line
 

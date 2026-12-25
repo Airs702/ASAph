@@ -3,7 +3,8 @@
 //! threads that read the lengths, sort the edges and look at the groups of
 //! equal length are shared between the items. Then `run` is given every item
 //! that was prepared, each on a thread of its own and on no other thread
-//! (docs/adr/0022).
+//! (docs/adr/0022). Where the system starts no thread for a worker, the
+//! calling thread takes the items.
 
 use crate::switches::{ask, Threads};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -55,27 +56,40 @@ where
     T: Send,
     P: Send,
 {
-    // A file is read on as many threads as there are cores for every item
-    // prepared at the same time. The pool shares its threads between the
-    // items, and an item may split its work into as many pieces as it has
-    // cores: the threads that are free take them.
-    let read = (cores / items.len().min(cores)).max(1);
-    let one = |item: T| {
-        let _asked = ask(Threads { prep: cores, read });
+    let one = |item: T, threads: Threads| {
+        let _asked = ask(threads);
         Some(guarded(|| prepare(item)))
     };
     #[cfg(feature = "parallel")]
     {
         use rayon::prelude::*;
+        // A file is read on as many threads as there are cores for every item
+        // prepared at the same time. The pool shares its threads between the
+        // items, and an item may split its work into as many pieces as it has
+        // cores: the threads that are free take them.
+        let read = (cores / items.len().min(cores)).max(1);
+        let shared = Threads { prep: cores, read };
         match rayon::ThreadPoolBuilder::new().num_threads(cores).build() {
-            Ok(pool) => pool.install(|| items.into_par_iter().map(one).collect()),
-            Err(_) => items.into_iter().map(one).collect(),
+            Ok(pool) => pool.install(|| {
+                items
+                    .into_par_iter()
+                    .map(|item| one(item, shared))
+                    .collect()
+            }),
+            // Without a pool an item has the thread it runs on, and no other.
+            Err(_) => items
+                .into_iter()
+                .map(|item| one(item, Threads { prep: 1, read: 1 }))
+                .collect(),
         }
     }
     #[cfg(not(feature = "parallel"))]
     {
         let _ = cores;
-        items.into_iter().map(one).collect()
+        items
+            .into_iter()
+            .map(|item| one(item, Threads { prep: 1, read: 1 }))
+            .collect()
     }
 }
 
@@ -110,18 +124,32 @@ where
         }
     };
     #[cfg(feature = "parallel")]
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            // a pool of one thread: what the item asks of the threads of the
-            // process, and the pool of the process itself, are not its
-            scope.spawn(
-                || match rayon::ThreadPoolBuilder::new().num_threads(1).build() {
-                    Ok(pool) => pool.install(work),
-                    Err(_) => work(),
-                },
-            );
+    {
+        // a pool of one thread: what the item asks of the threads of the
+        // process, and the pool of the process itself, are not its
+        let worker = || match rayon::ThreadPoolBuilder::new().num_threads(1).build() {
+            Ok(pool) => pool.install(work),
+            Err(_) => work(),
+        };
+        let started = std::thread::scope(|scope| {
+            let mut started = 0;
+            for _ in 0..workers {
+                // A worker that the system does not start is not a reason to
+                // panic: the ones that are started take the whole queue, and
+                // where none is, the calling thread takes it.
+                if std::thread::Builder::new()
+                    .spawn_scoped(scope, worker)
+                    .is_ok()
+                {
+                    started += 1;
+                }
+            }
+            started
+        });
+        if started == 0 {
+            worker();
         }
-    });
+    }
     #[cfg(not(feature = "parallel"))]
     {
         let _ = workers;
@@ -190,24 +218,27 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_batch_gives_what_the_calls_one_after_another_give() {
-        let items = vec![line(1.0), line(0.5), line(2.0), line(1.5)];
-        let options = Options {
+    fn options() -> Options {
+        Options {
             max_dim: 2,
             cocycles: true,
             ..Options::default()
-        };
+        }
+    }
+
+    #[test]
+    fn a_batch_gives_what_the_calls_one_after_another_give() {
+        let items = vec![line(1.0), line(0.5), line(2.0), line(1.5)];
         let want: Vec<_> = items
             .iter()
             .cloned()
-            .map(|m| rips_dense(m, options.clone()))
+            .map(|m| rips_dense(m, options()))
             .collect();
         for workers in [0, 1, 2, 4] {
             let got = batch(
                 items.clone(),
                 Batch { workers },
-                |m| prepare_dense(m, &options),
+                |m| prepare_dense(m, options()),
                 |p| Ok(run_prepared(p)),
             );
             assert_eq!(got.len(), want.len());

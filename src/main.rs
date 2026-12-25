@@ -206,7 +206,7 @@ fn run_one(name: &str, options: Options, quiet: bool) -> Result<(), String> {
     let start = Instant::now();
     let since = || start.elapsed().as_secs_f64() * 1e3;
     let at = |e: String| format!("{name}: {e}");
-    let dist = DenseDistanceMatrix::from_lower_triangle(read(name)?).map_err(at)?;
+    let dist = DenseDistanceMatrix::from_lower_triangle(read(name).map_err(at)?).map_err(at)?;
     let read_in = since();
     let cocycles = options.cocycles;
     let results = rips_dense(dist, options).map_err(at)?;
@@ -222,6 +222,19 @@ fn run_one(name: &str, options: Options, quiet: bool) -> Result<(), String> {
         summary(&results, cocycles)
     );
     Ok(())
+}
+
+/// The options of the command line for one file of a batch: `Options` has no
+/// `Clone`, because the report it may carry is a `Box`, and the command line
+/// has none.
+fn same_options(options: &Options) -> Options {
+    let mut own = Options::default();
+    own.max_dim = options.max_dim;
+    own.threshold = options.threshold;
+    own.modulus = options.modulus;
+    own.cocycles = options.cocycles;
+    own.verbose = options.verbose;
+    own
 }
 
 /// The bars of every file: the files are read and prepared on all the cores,
@@ -244,7 +257,7 @@ fn run_many(request: Request) -> Result<(), String> {
             let started = Instant::now();
             let dist = DenseDistanceMatrix::from_lower_triangle(read(&name)?)?;
             let read_in = started.elapsed().as_secs_f64() * 1e3;
-            let prepared = prepare_dense(dist, &options)?;
+            let prepared = prepare_dense(dist, same_options(&options))?;
             let prepared_in = started.elapsed().as_secs_f64() * 1e3;
             Ok((name, prepared, read_in, prepared_in))
         },
@@ -312,5 +325,17 @@ fn main() -> ExitCode {
             eprintln!("asaph: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{run_one, Options};
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_named() {
+        let name = "no-such-directory/no-such-file.bin";
+        let e = run_one(name, Options::default(), true).unwrap_err();
+        assert!(e.starts_with("no-such-directory/no-such-file.bin: "), "{e}");
     }
 }

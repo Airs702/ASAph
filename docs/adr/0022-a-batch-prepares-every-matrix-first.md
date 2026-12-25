@@ -24,8 +24,13 @@ Decided 2026-12-25.
   `switches::ask` sets `Threads { prep, read }` on the thread of the item, and
   every number is read there and passed down from there. The command line
   reads its files in `prepare`, on `cores / items` threads each.
-- `Progress` is an `Arc`: `Options` is `Clone`, and every item of a batch has
-  its own options and its own report.
+- `Progress` stays the `Box` of 1.0.0 and `Options` is not `Clone`:
+  `prepare_dense` and `prepare_sparse` take `Options` by value, and every item
+  of a batch has its own options and its own report.
+- A worker is started with `std::thread::Builder::spawn_scoped`. The ones that
+  start take the whole queue; where none starts, the calling thread takes it.
+  Where the pool of the preparation cannot be built, an item asks for one
+  thread to prepare and one to read a file.
 - A panic in an item is the error of that item (`batch::guarded`).
 - Python: `ripser_batch`, which copies its matrices while it holds the
   interpreter lock, as one call does. Command line: several files, `--jobs N`;
@@ -45,6 +50,13 @@ on many threads is done first, for all matrices, and every pass over the edges
 then has a thread of its own and shares nothing. The rule then holds for every
 size: no pass waits for the preparation of another matrix, and none shares its
 threads. What that costs is below.
+
+Two things were changed after the review of the pull request (atrbuteagency,
+2026-12-25). `Progress` had been made an `Arc` and `Options` `Clone`, and a
+caller written against 1.0.0, which gives a `Box` to `Options.progress`, did
+not compile any more. And `scope.spawn` panicked in a child that may not start
+a thread (`RLIMIT_NPROC` of 0), where a single call is computed all the
+same.
 
 ## What it costs
 

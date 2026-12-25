@@ -20,7 +20,6 @@ use std::time::Duration;
 /// What to compute, and how to tell about it. Take `Options::default()` and
 /// change its fields.
 #[non_exhaustive]
-#[derive(Clone)]
 pub struct Options {
     /// The highest dimension wanted.
     pub max_dim: i32,
@@ -113,13 +112,13 @@ fn use_sparse_representation(threshold: f32, max_finite: f32, has_non_finite: bo
 
 /// The bars of a full distance matrix.
 pub fn rips_dense(dist: DenseDistanceMatrix, options: Options) -> Result<RipsResults, String> {
-    Ok(run_prepared(prepare_dense(dist, &options)?))
+    Ok(run_prepared(prepare_dense(dist, options)?))
 }
 
 /// What is done to a full distance matrix before the pass over its edges; all
 /// of it can be done on many threads (docs/adr/0022).
-pub fn prepare_dense(dist: DenseDistanceMatrix, options: &Options) -> Result<Prepared, String> {
-    let modulus = checked_options(options)?;
+pub fn prepare_dense(dist: DenseDistanceMatrix, options: Options) -> Result<Prepared, String> {
+    let modulus = checked_options(&options)?;
     let threshold = match options.threshold {
         f32::MAX | f32::INFINITY => dist.enclosing_radius(),
         finite => finite,
@@ -168,7 +167,7 @@ pub fn rips_sparse(
     options: Options,
 ) -> Result<RipsResults, String> {
     Ok(run_prepared(prepare_sparse(
-        rows, cols, values, n, &options,
+        rows, cols, values, n, options,
     )?))
 }
 
@@ -178,9 +177,9 @@ pub fn prepare_sparse(
     cols: &[i32],
     values: &[f32],
     n: i32,
-    options: &Options,
+    options: Options,
 ) -> Result<Prepared, String> {
-    let modulus = checked_options(options)?;
+    let modulus = checked_options(&options)?;
     let mut dist = SparseDistanceMatrix::from_coo(rows, cols, values, n, options.threshold)?;
     if options.max_dim >= 1 {
         dist.check_lengths()?;
@@ -215,7 +214,7 @@ fn prepared<M: DistanceMatrix>(
     dist: M,
     threshold: ValueT,
     modulus: CoefficientT,
-    options: &Options,
+    options: Options,
     num_edges: usize,
 ) -> Result<PreparedMatrix<M>, String> {
     let dim_max = options.max_dim as IndexT;
@@ -226,7 +225,7 @@ fn prepared<M: DistanceMatrix>(
     let threshold = threshold + 0.0;
     let mut ripser = Ripser::new(dist, dim_max, threshold, 1.0, modulus, options.cocycles)?;
     ripser.verbose = options.verbose;
-    ripser.progress = options.progress.clone();
+    ripser.progress = options.progress;
     ripser.progress_interval = options.progress_interval;
     let sorted = ripser.prepare();
     Ok(PreparedMatrix {
@@ -415,10 +414,14 @@ impl<M: DistanceMatrix> Ripser<M> {
         });
 
         // Both passes ask whether one pass can take the edges; it is looked at
-        // once, here.
-        let applies = short
-            .as_deref()
-            .and_then(|edges| applies(edges, self.n as usize, self.modulus));
+        // once, here. Dimension 0 has no pass.
+        let applies = if self.dim_max == 0 {
+            None
+        } else {
+            short
+                .as_deref()
+                .and_then(|edges| applies(edges, self.n as usize, self.modulus))
+        };
         Sorted {
             short,
             long,
@@ -684,5 +687,28 @@ mod sparse_representation_tests {
     #[test]
     fn infinite_max_finite_stays_dense() {
         assert!(!use_sparse_representation(200.0, f32::INFINITY, true));
+    }
+}
+
+#[cfg(test)]
+mod preparation_tests {
+    use super::{DenseDistanceMatrix, Ripser};
+
+    /// Dimension 0 has no pass over the edges: the groups of equal length are
+    /// not looked at for it.
+    #[test]
+    fn dimension_0_does_not_look_at_the_groups_of_equal_length() {
+        // five points on a line, one apart
+        let lengths: Vec<f32> = (1..5)
+            .flat_map(|u| (0..u).map(move |v| (u - v) as f32))
+            .collect();
+        let dist = DenseDistanceMatrix::from_lower_triangle(lengths).unwrap();
+        let applies = |dim_max| {
+            let mut ripser =
+                Ripser::new(dist.clone(), dim_max, f32::INFINITY, 1.0, 2, false).unwrap();
+            ripser.prepare().applies
+        };
+        assert!(applies(1).is_some());
+        assert_eq!(applies(0), None);
     }
 }

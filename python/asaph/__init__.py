@@ -179,8 +179,9 @@ def ripser_batch(
     workers : int
         How many matrices are computed at the same time; the cores by default.
     per_matrix : list of dict
-        For every matrix, the arguments that differ from those above, for
-        example a `thresh` of its own.
+        For every matrix, the arguments that differ from those above: `maxdim`,
+        `thresh`, `coeff`, `do_cocycles` and `verbose`. The others are taken
+        once for the whole batch.
 
     Returns
     -------
@@ -190,10 +191,13 @@ def ripser_batch(
     Raises
     ------
     ValueError
-        Where a matrix is refused, as in `ripser`. A matrix that cannot be
-        copied is refused before any other is computed; one that the batch
-        refuses does not stop the others, and the message names every matrix
-        that was.
+        Where a matrix is refused, as in `ripser`, with the matrix named
+        (`matrix 1: ...`). A matrix that cannot be copied is refused before any
+        other is computed; one that the batch refuses does not stop the others,
+        and the message names every matrix that was.
+    TypeError
+        Where `per_matrix` gives a matrix an argument that is not one of the
+        five above.
     """
     Xs = list(Xs)
     metric, metric_options = _metric(metric, metric_p)
@@ -204,22 +208,29 @@ def ripser_batch(
     if len(own) != len(Xs):
         raise ValueError("per_matrix needs one entry for every matrix")
     jobs, settings, matrices = [], [], []
-    for X, overrides in zip(Xs, own):
+    for index, (X, overrides) in enumerate(zip(Xs, own)):
         unknown = set(overrides) - set(shared)
         if unknown:
-            raise TypeError(f"unknown arguments for a matrix: {sorted(unknown)}")
+            raise TypeError(
+                f"matrix {index}: per_matrix takes {sorted(shared)}, not {sorted(unknown)}"
+            )
         how = {**shared, **overrides}
-        if not isinstance(X, np.ndarray) and not sparse.issparse(X):
-            X = np.array(X)
-        dm, how["thresh"] = _distance_matrix(
-            X, distance_matrix, metric, metric_options, how["thresh"], how["verbose"]
-        )
-        if sparse.issparse(dm):
-            jobs.append((*_entries(dm), dm.shape[0]))
-        else:
-            # float64 is read as it is, anything else goes through float32
-            dtype = np.float64 if dm.dtype == np.float64 else np.float32
-            jobs.append(np.require(dm, dtype, "A"))
+        try:
+            if not isinstance(X, np.ndarray) and not sparse.issparse(X):
+                X = np.array(X)
+            dm, how["thresh"] = _distance_matrix(
+                X, distance_matrix, metric, metric_options, how["thresh"], how["verbose"]
+            )
+            if sparse.issparse(dm):
+                jobs.append((*_entries(dm), dm.shape[0]))
+            else:
+                # float64 is read as it is, anything else goes through float32
+                dtype = np.float64 if dm.dtype == np.float64 else np.float32
+                jobs.append(np.require(dm, dtype, "A"))
+        except ValueError as error:
+            raise ValueError(f"matrix {index}: {error}") from error
+        except TypeError as error:
+            raise TypeError(f"matrix {index}: {error}") from error
         settings.append(tuple(how[name] for name in shared))
         matrices.append(dm)
     bars = [_ProgressBar(k) if progress_bar else None for k in range(len(jobs))]

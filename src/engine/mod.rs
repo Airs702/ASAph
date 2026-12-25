@@ -10,8 +10,6 @@
 //! reduces them into `store`, `apparent` recognises the pairs that need no
 //! work, `sweep` finishes long columns without a queue of all cofacets.
 
-use std::sync::Arc;
-
 pub mod algorithm;
 pub mod apparent;
 pub mod assembly;
@@ -28,6 +26,7 @@ pub use assembly::ColumnAssembler;
 pub use reduction::MatrixReducer;
 
 /// Called now and then as `progress(done, total, what)`: the steps done, the
-/// steps in all, and a line that says what is being done. Shared, so that a
-/// batch can give the same one to every matrix (docs/adr/0022).
-pub type Progress = Arc<dyn Fn(usize, usize, &str) + Send + Sync>;
+/// steps in all, and a line that says what is being done. A `Box`, as in
+/// 1.0.0: `Options` owns it and is not `Clone`, and every matrix of a batch
+/// has its own (docs/adr/0022).
+pub type Progress = Box<dyn Fn(usize, usize, &str) + Send + Sync>;

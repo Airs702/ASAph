@@ -22,6 +22,18 @@
 //! assert_eq!((loops[0].birth, loops[0].death), (1.0, 1.5));
 //! # Ok::<(), String>(())
 //! ```
+//!
+//! A report is a `Box`, as in 1.0.0:
+//!
+//! ```
+//! use asaph::{rips_dense, DenseDistanceMatrix, Options};
+//!
+//! let mut options = Options::default();
+//! options.progress = Some(Box::new(|_: usize, _: usize, _: &str| {}));
+//! let d = DenseDistanceMatrix::from_lower_triangle(vec![1.0; 3])?;
+//! rips_dense(d, options)?;
+//! # Ok::<(), String>(())
+//! ```
 
 #[cfg(not(target_pointer_width = "64"))]
 compile_error!("ASAph needs a 64-bit system");

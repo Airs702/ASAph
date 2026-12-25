@@ -55,6 +55,24 @@ def test_forked_children_do_not_hang(prepare, monkeypatch):
         assert pool.map_async(compute, [d] * 4).get(timeout=60) == [want] * 4
 
 
+def alone_and_batched(d):
+    """What a single call and a batch of two copies of `d` give, for a forked
+    child to compute."""
+    how = dict(maxdim=2, coeff=47, distance_matrix=True, do_cocycles=True)
+    alone = everything(ripser(d, **how))
+    return alone, [everything(g) for g in ripser_batch([d, d], workers=1, **how)]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="fork is only safe with NumPy on Linux")
+def test_a_batch_works_where_no_thread_can_be_started():
+    """A child that may not start a thread computes a batch as it computes a
+    single call."""
+    d = KINDS["sphere"](60, np.random.default_rng(30))
+    with multiprocessing.get_context("fork").Pool(1, allow_no_threads) as pool:
+        alone, batched = pool.apply_async(alone_and_batched, (d,)).get(timeout=60)
+    assert batched == [alone, alone]
+
+
 ONE_PASS = """
 import numpy as np
 from asaph import ripser
@@ -183,7 +201,7 @@ def test_progress_bars_of_a_batch(capfd):
 def test_a_refused_matrix_is_named_and_the_others_are_computed():
     d = KINDS["sphere"](40, np.random.default_rng(29))
     want = compute(d)
-    with pytest.raises(ValueError, match="1 of 3 matrices failed: 1: .*prime"):
+    with pytest.raises(ValueError, match="1 of 3 matrices failed: matrix 1: .*prime"):
         ripser_batch(
             [d, d, d],
             maxdim=2,
@@ -192,3 +210,16 @@ def test_a_refused_matrix_is_named_and_the_others_are_computed():
             per_matrix=[{}, {"coeff": 4}, {}],
         )
     assert compute(d) == want
+
+
+def test_a_matrix_that_cannot_be_read_is_named():
+    """A matrix that is refused while it is converted or copied is named."""
+    d = KINDS["sphere"](40, np.random.default_rng(33))
+    bad = d.copy()
+    bad[0, 1] = np.nan
+    with pytest.raises(ValueError, match="matrix 1: NaN distance found at index 0"):
+        ripser_batch([d, bad], distance_matrix=True)
+    with pytest.raises(ValueError, match="matrix 1: Distance matrix is not square"):
+        ripser_batch([d, np.ones((3, 4))], distance_matrix=True)
+    with pytest.raises(TypeError, match="matrix 1: per_matrix takes"):
+        ripser_batch([d, d], distance_matrix=True, per_matrix=[{}, {"distance_matrix": True}])
