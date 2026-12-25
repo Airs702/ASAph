@@ -460,7 +460,7 @@ impl Rows {
             label: vec![0; if table { n * words * 64 } else { 0 }],
             few: Pairs::new(),
         };
-        // the walks over the rows leave the TLB on every step without this
+        // huge pages behind the rows of bits (docs/adr/0014)
         crate::utils::huge_pages(&mut rows.near);
         crate::utils::huge_pages(&mut rows.labelled);
         crate::utils::huge_pages(&mut rows.marks);
@@ -1051,32 +1051,142 @@ impl Walk<'_> {
 /// MAX_LISTED, or all of them together more than both 16 * MAX_LISTED and
 /// `edges.len() / 16 * n`.
 pub(super) fn applies(edges: &[ShortEdge], n: usize, modulus: CoefficientT) -> Option<usize> {
-    if !(2..=127).contains(&modulus) || !(3..=MAX_POINTS).contains(&n) {
+    let threads = crate::switches::prep_threads();
+    let many = threads > 1
+        && edges.len() >= crate::utils::PARALLEL_FROM
+        && !forced("ASAPH_APPLIES_SEQ").unwrap_or(false);
+    applies_on(edges, n, modulus, if many { threads } else { 1 })
+}
+
+/// `applies` with the number of threads that look at the edges, in blocks of
+/// about the same size. What comes out is the same for any number of them
+/// (docs/adr/0017).
+fn applies_on(
+    edges: &[ShortEdge],
+    n: usize,
+    modulus: CoefficientT,
+    threads: usize,
+) -> Option<usize> {
+    if !(2..=127).contains(&modulus) || !(3..=MAX_POINTS).contains(&n) || edges.is_empty() {
         return None;
     }
-    let (mut from, mut listed, mut equal) = (0, 0usize, 0);
     let most = (16 * MAX_LISTED).max(edges.len() / 16 * n);
-    for i in 1..=edges.len() {
-        if i < edges.len() {
-            let (a, b) = (edges[i - 1].get_diameter(), edges[i].get_diameter());
-            if a == b {
-                continue;
-            }
-            if a.partial_cmp(&b) != Some(std::cmp::Ordering::Less) {
-                return None;
+    #[cfg(feature = "parallel")]
+    let parts: Vec<Groups> = {
+        use rayon::prelude::*;
+        edges
+            .par_chunks(edges.len().div_ceil(threads.max(1)))
+            .map(|block| groups_of(block, n))
+            .collect()
+    };
+    #[cfg(not(feature = "parallel"))]
+    let parts: Vec<Groups> = {
+        let _ = threads;
+        vec![groups_of(edges, n)]
+    };
+    // The groups that reach from one block into the next are put together
+    // here, in the order of the edges.
+    let (mut equal, mut listed, mut over) = (0usize, 0usize, false);
+    let mut carry = (parts[0].first, parts[0].first_len);
+    for (index, part) in parts.iter().enumerate() {
+        if !part.ok {
+            return None;
+        }
+        equal += part.equal;
+        listed += part.listed;
+        over |= part.over;
+        if index > 0 {
+            if carry.0 == part.first {
+                carry.1 += part.first_len;
+            } else {
+                if carry.0.partial_cmp(&part.first) != Some(std::cmp::Ordering::Less) {
+                    return None;
+                }
+                close_group(carry.1, n, &mut equal, &mut listed, &mut over);
+                carry = (part.first, part.first_len);
             }
         }
-        if i - from > SMALL_CLASS {
-            listed += (i - from) * n;
-            if (i - from) * n > MAX_LISTED || listed > most {
-                return None;
-            }
+        if !part.single {
+            close_group(carry.1, n, &mut equal, &mut listed, &mut over);
+            carry = (part.last, part.last_len);
         }
-        equal += (i - from) * (i - from);
-        from = i;
+    }
+    close_group(carry.1, n, &mut equal, &mut listed, &mut over);
+    if over || listed > most {
+        return None;
     }
     let last = edges.last()?.get_diameter();
     last.is_finite().then_some(equal)
+}
+
+/// The groups of equal length of a block of edges: the first and the last
+/// group, which may go on in the blocks beside it, and what the groups
+/// between them give.
+struct Groups {
+    ok: bool,
+    single: bool,
+    first: ValueT,
+    first_len: usize,
+    last: ValueT,
+    last_len: usize,
+    equal: usize,
+    listed: usize,
+    over: bool,
+}
+
+/// The groups of equal length of a block that is not empty. `ok` is false
+/// where a length is not larger than the one before it.
+fn groups_of(block: &[ShortEdge], n: usize) -> Groups {
+    let (mut ok, mut over, mut closed) = (true, false, 0usize);
+    let (mut equal, mut listed) = (0usize, 0usize);
+    let (mut first_len, mut from) = (0usize, 0usize);
+    for i in 1..block.len() {
+        let (a, b) = (block[i - 1].get_diameter(), block[i].get_diameter());
+        if a == b {
+            continue;
+        }
+        if a.partial_cmp(&b) != Some(std::cmp::Ordering::Less) {
+            ok = false;
+            break;
+        }
+        let group = i - from;
+        if closed > 0 {
+            if group > SMALL_CLASS {
+                listed += group * n;
+                if group * n > MAX_LISTED {
+                    over = true;
+                }
+            }
+            equal += group * group;
+        } else {
+            first_len = group;
+        }
+        closed += 1;
+        from = i;
+    }
+    Groups {
+        ok,
+        single: closed == 0,
+        first: block[0].get_diameter(),
+        first_len: if closed == 0 { block.len() } else { first_len },
+        last: block[block.len() - 1].get_diameter(),
+        last_len: block.len() - from,
+        equal,
+        listed,
+        over,
+    }
+}
+
+/// What a group of `group` edges that ends here adds to the sums of
+/// `applies_on`.
+fn close_group(group: usize, n: usize, equal: &mut usize, listed: &mut usize, over: &mut bool) {
+    if group > SMALL_CLASS {
+        *listed += group * n;
+        if group * n > MAX_LISTED {
+            *over = true;
+        }
+    }
+    *equal += group * group;
 }
 
 impl<M: DistanceMatrix> MatrixReducer<'_, M> {
@@ -1297,5 +1407,37 @@ mod tests {
             runs += 1;
         }
         assert!(runs > 700 && bars > 5_000, "{runs} {bars}");
+    }
+
+    /// `applies` gives the same answer for any number of threads.
+    #[test]
+    fn applies_does_not_depend_on_the_threads() {
+        let mut rng = StdRng::seed_from_u64(5);
+        let mut taken = 0;
+        for round in 0..300 {
+            let points = rng.gen_range(3..60usize);
+            // kinds 0 and 3 have few lengths: their groups of equal length are
+            // longer than the blocks the threads get
+            let lengths: Vec<f32> = (0..points * (points - 1) / 2)
+                .map(|_| match round % 4 {
+                    0 => rng.gen_range(1..4) as f32,
+                    1 => rng.gen_range(1..40) as f32 / 8.0,
+                    2 => rng.gen_range(0.1f32..2.0),
+                    _ => rng.gen_range(1..3) as f32,
+                })
+                .collect();
+            let m = DenseDistanceMatrix::from_lower_triangle(lengths).unwrap();
+            let threshold = [f32::INFINITY, 1.5, 2.5][round % 3];
+            let edges = m.short_edges_under_threshold(threshold).unwrap();
+            // every third round asks for the most points there are, which makes
+            // the groups of equal length too large for the pass
+            let n = if round % 3 == 2 { MAX_POINTS } else { points };
+            let want = applies_on(&edges, n, 2, 1);
+            taken += want.is_some() as usize;
+            for threads in [2, 3, 4, 7, 16] {
+                assert_eq!(applies_on(&edges, n, 2, threads), want, "{round} {threads}");
+            }
+        }
+        assert!(taken > 150, "{taken}");
     }
 }

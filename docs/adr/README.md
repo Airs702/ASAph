@@ -19,6 +19,14 @@ needs a reason names the record, `docs/adr/0004`.
 | [0010](0010-reading-the-matrix.md) | The columns read a copy of the matrix by rows, 64 candidates at a time |
 | [0011](0011-packed-words.md) | Packed words, 8-byte edges with their own sort, unchecked reads |
 | [0012](0012-copies-and-switches.md) | Copies of a point are left out for bars; switches are for tests |
+| [0013](0013-threads-for-reading-and-sorting.md) | The lengths are read and the edges sorted on several threads |
+| [0014](0014-the-program-asks-for-huge-pages.md) | The program asks for huge pages itself |
+| [0015](0015-read-into-the-final-place.md) | The program reads the matrix into its final place |
+| [0016](0016-cleaned-in-one-walk.md) | The lengths are cleaned in one walk |
+| [0017](0017-threads-for-the-groups-of-equal-length.md) | The groups of equal length are looked at on several threads |
+| [0018](0018-the-file-is-read-on-several-threads.md) | The file of lengths is read on several threads |
+| [0019](0019-the-lengths-are-cleaned-on-several-threads.md) | The lengths are cleaned on several threads |
+| [0020](0020-the-scatter-writes-lines-of-edges.md) | The scatter writes lines of edges without reading them first |
 
 ## How to read the numbers
 

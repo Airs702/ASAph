@@ -40,22 +40,42 @@ fn not_a_number(index: usize) -> String {
     format!("NaN distance found at index {index}")
 }
 
-impl DenseDistanceMatrix {
-    /// From the lower triangle row by row, the way it is kept.
-    pub fn from_lower_triangle(mut distances: Vec<f32>) -> Result<Self, String> {
-        // One walk for the three things to know about the lengths: whether one
-        // is NaN, -0.0 turned into 0.0, and whether one is negative. A NaN
-        // stays a NaN, so where it is matters only when there is one, and then
-        // nothing else does. Without a negative length the shortest is the zero
-        // the smallest starts as, so the smallest itself is looked for only
-        // when there is one: a smallest taken in the walk is not a thing the
-        // compiler can do in wide registers, NaN being no smaller than anything.
+/// One walk over the lengths for the three things to know about them: whether
+/// one is NaN, -0.0 turned into 0.0, and whether one is negative. On `threads`
+/// threads from `PARALLEL_FROM` lengths on (docs/adr/0019).
+fn cleaned(distances: &mut [f32], threads: usize) -> (bool, bool) {
+    let walk = |block: &mut [f32]| {
         let (mut nan, mut negative) = (false, false);
-        for d in &mut distances {
+        for d in block {
             *d += 0.0; // -0.0 becomes 0.0
             nan |= d.is_nan();
             negative |= *d < 0.0;
         }
+        (nan, negative)
+    };
+    #[cfg(feature = "parallel")]
+    if threads > 1 && distances.len() >= crate::utils::PARALLEL_FROM {
+        use rayon::prelude::*;
+        return distances
+            .par_chunks_mut(1 << 16)
+            .map(walk)
+            .reduce(|| (false, false), |a, b| (a.0 | b.0, a.1 | b.1));
+    }
+    #[cfg(not(feature = "parallel"))]
+    let _ = threads;
+    walk(distances)
+}
+
+impl DenseDistanceMatrix {
+    /// From the lower triangle row by row, the way it is kept.
+    pub fn from_lower_triangle(mut distances: Vec<f32>) -> Result<Self, String> {
+        // One walk for the three things to know about the lengths: whether one
+        // is NaN, -0.0 turned into 0.0, and whether one is negative
+        // (docs/adr/0016). A NaN stays a NaN, so where it is matters only when
+        // there is one, and then nothing else does. Without a negative length
+        // the shortest is the zero the smallest starts as, so the smallest
+        // itself is looked for only when there is one.
+        let (nan, negative) = cleaned(&mut distances, crate::switches::prep_threads());
         if nan {
             let first = distances
                 .iter()

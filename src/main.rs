@@ -60,9 +60,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Request>, Stri
 }
 
 fn read(name: &str) -> Result<Vec<f32>, String> {
-    // The file is the lengths, one little-endian float32 after the other, so
-    // it is read into its place: a copy of a large matrix on the way costs
-    // more than it saves.
+    // The file is the lengths, one little-endian float32 after the other,
+    // read into their place (docs/adr/0015).
     let failed = |e: std::io::Error| format!("{name}: {e}");
     let mut file = File::open(name).map_err(failed)?;
     let metadata = file.metadata().map_err(failed)?;
@@ -84,16 +83,64 @@ fn read(name: &str) -> Result<Vec<f32>, String> {
     }
     let count = (bytes / 4) as usize;
     let mut lengths = vec![0.0f32; count];
+    // before the file is read into it, while the pages are untouched
+    // (docs/adr/0014)
+    asaph::huge_pages(&mut lengths);
     // SAFETY: the slice covers the memory of `lengths`, which is `count`
     // float32 long and is not touched while the file is read into it.
     let block =
         unsafe { std::slice::from_raw_parts_mut(lengths.as_mut_ptr().cast::<u8>(), count * 4) };
-    file.read_exact(block).map_err(failed)?;
+    read_into(&mut file, block, asaph::read_threads(count)).map_err(failed)?;
     #[cfg(target_endian = "big")]
     for d in &mut lengths {
         *d = f32::from_bits(d.to_bits().swap_bytes());
     }
     Ok(lengths)
+}
+
+/// The bytes of `file` into `block`, on `threads` threads where the system has
+/// `pread`: every thread reads a part of its own. One thread otherwise.
+#[cfg(unix)]
+fn read_into(file: &mut File, block: &mut [u8], threads: usize) -> std::io::Result<()> {
+    if threads < 2 {
+        return file.read_exact(block);
+    }
+    use std::os::unix::fs::FileExt;
+    let part = block.len().div_ceil(threads);
+    let file = &*file;
+    std::thread::scope(|scope| {
+        let readers: Vec<_> = block
+            .chunks_mut(part)
+            .enumerate()
+            .map(|(index, bytes)| {
+                scope.spawn(move || {
+                    let mut done = 0;
+                    while done < bytes.len() {
+                        let at = (index * part + done) as u64;
+                        match file.read_at(&mut bytes[done..], at) {
+                            Ok(0) => return Err(std::io::ErrorKind::UnexpectedEof.into()),
+                            Ok(n) => done += n,
+                            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                            Err(e) => return Err(e),
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        for reader in readers {
+            reader
+                .join()
+                .map_err(|_| std::io::Error::other("a reader panicked"))??;
+        }
+        Ok(())
+    })
+}
+
+/// Where there is no `pread`, one thread reads it all.
+#[cfg(not(unix))]
+fn read_into(file: &mut File, block: &mut [u8], _threads: usize) -> std::io::Result<()> {
+    file.read_exact(block)
 }
 
 fn print(results: &RipsResults) -> std::io::Result<()> {

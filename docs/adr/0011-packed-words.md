@@ -11,6 +11,8 @@ Decided 2026-07-03 (packed entries, canns-lib 0.9.0), 2026-12-22 (edges) and
   65,536 points (`ShortEdge`).
 - The edges of a full matrix are sorted by a sort of our own
   (`ShortEdge::sorted_from`).
+- From 2^22 lengths on, reading the lengths and sorting the edges run on as
+  many threads as `RAYON_NUM_THREADS` asks for above one (0013).
 - The innermost loops of the column reduction read without the test of the
   bounds (`src/matrix/cofacets.rs`, `bit` in `src/engine/sweep.rs`, `get` in
   `src/utils/binomial.rs`). Each such place has a SAFETY comment. The loops of
@@ -39,8 +41,10 @@ Decided 2026-07-03 (packed entries, canns-lib 0.9.0), 2026-12-22 (edges) and
 - Picking the edges out of the matrix and sorting them (`sorted_from`) is 17 %
   of a run in dimension 2, on 41 recordings, and 36 % in dimension 1, on samples
   of 1,200 to 12,000 points from one recording (2026-12-24, samples of the
-  profiler). 500,528 edges, medians of 15 or 21 repeats, over several settings
-  and starts of the test programs (2026-12-23):
+  profiler). On eight threads it is about a fifth of a run in dimension 1 at
+  12,000 points (2026-12-25, stage timers of the instrumented build on
+  a6000-1: 278 of 1,641 ms). 500,528 edges, medians of 15 or 21 repeats, over
+  several settings and starts of the test programs (2026-12-23):
 
   | Sort | ms |
   |---|---|
@@ -50,9 +54,11 @@ Decided 2026-07-03 (packed entries, canns-lib 0.9.0), 2026-12-22 (edges) and
   | the same, places computed for a block first | 6.2 to 7.9 |
 
   The last one is in the engine. Its loops are split so that the compiler can
-  use wide registers. The library's sort of the whole list was timed only inside
-  runs of dimension 0; it was about 3 ms slower than the first row (25.5 against
-  22.6 ms, one run each).
+  use wide registers. Since 2026-12-25 the edges are scattered by ranges of
+  rows and the pieces sorted on several threads (0013), and from four threads
+  on the scatter writes lines of edges (0020). The library's sort of
+  the whole list was timed only inside runs of dimension 0; it was about 3 ms
+  slower than the first row (25.5 against 22.6 ms, one run each).
 - What the tests of the bounds would cost was not measured.
 
 ## What else was tried
@@ -62,9 +68,9 @@ Decided 2026-07-03 (packed entries, canns-lib 0.9.0), 2026-12-22 (edges) and
   that store something took 2.4 MB (canns-lib, 2026-10).
 - **Adding a stored column without its own simplex**: the run did not end. That
   simplex is not in the store and has to be added by itself.
-- **Several threads for reading and sorting** were not tried for a full matrix;
-  the edges of a sparse one are sorted with several. Whether it would pay is not
-  known.
+- **Several threads for reading and sorting** were not tried for a full matrix
+  before 2026-12-25; they pay from 2^22 lengths on (0013). The edges of a sparse
+  matrix were sorted with several threads before.
 
 ## Where
 

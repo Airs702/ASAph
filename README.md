@@ -207,6 +207,8 @@ cocycles, the others change neither.
 | `ASAPH_ONE_PASS_H2=1` | dimension 2 in one pass also with many equal lengths |
 | `ASAPH_STARS_SLOW=1` | list every star that is not passed over |
 | `ASAPH_NO_AUTO_SPARSE=1` | keep pairs at distance infinity in the matrix |
+| `ASAPH_APPLIES_SEQ=1` | the groups of equal length are looked at on one thread |
+| `ASAPH_SCATTER_PLAIN=1` | the edges are scattered one by one, with ordinary stores |
 
 For the column reduction: `ASAPH_SWEEP_AT` (16), `ASAPH_BUCKET_QUEUE`
 (1), `ASAPH_BUCKET_AT` (262144), `ASAPH_BUCKETS` (8192),
@@ -218,9 +220,11 @@ For the column reduction: `ASAPH_SWEEP_AT` (16), `ASAPH_BUCKET_QUEUE`
 
 The pass over the edges is one thread. By columns, as many threads as
 `RAYON_NUM_THREADS` allows look for the columns, and one reduces them.
-Reading the lengths and sorting the edges use as many threads as
+From 2^22 lengths on, reading the lengths, sorting the edges, cleaning the
+lengths and the look at the groups of equal length use as many threads as
 `RAYON_NUM_THREADS` asks for above one, and one thread when it does not ask
-for more. What comes out is the same either way.
+for more; the program reads its file on eight threads at most. What comes out
+is the same either way.
 
 On Linux with glibc 2.35 or newer, `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, set
 before the program or Python starts, puts large arrays on large pages. In one

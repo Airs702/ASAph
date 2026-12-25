@@ -18,6 +18,12 @@ struct PieceSpec {
     pieces: u32,
 }
 
+/// From this many threads on, the scatter writes the edges a line of 8 at a
+/// time, with stores that do not read the line of the block first; below it
+/// they cost more than they save (docs/adr/0020).
+#[cfg(target_arch = "x86_64")]
+const STREAM_FROM: usize = 4;
+
 /// The block the threads scatter the edges into. The places a thread writes
 /// are its own, and the block outlives every thread that holds this.
 #[derive(Clone, Copy)]
@@ -36,6 +42,31 @@ impl ScatterPtr {
     #[inline(always)]
     unsafe fn write(&self, at: u32, edge: ShortEdge) {
         self.0.add(at as usize).write(edge)
+    }
+
+    /// Writes the 8 bytes of an edge at `at`.
+    ///
+    /// # Safety
+    /// As for `write`, and the block starts at a multiple of 8 bytes.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    unsafe fn write_bits(&self, at: u32, bits: u64) {
+        self.0.add(at as usize).cast::<u64>().write(bits)
+    }
+
+    /// Writes 8 edges at `at` without reading the line of the block first.
+    ///
+    /// # Safety
+    /// As for `write_bits`, and `at` is a place where a line of the block
+    /// begins.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    unsafe fn write_line(&self, at: u32, line: &[u64; 8]) {
+        use std::arch::x86_64::_mm_stream_si64;
+        let to = self.0.add(at as usize).cast::<i64>();
+        for (i, bits) in line.iter().enumerate() {
+            _mm_stream_si64(to.add(i), *bits as i64);
+        }
     }
 }
 
@@ -117,7 +148,7 @@ impl ShortEdge {
     }
 
     /// The pieces of a block of lengths; one that is too long gets the number
-    /// `pieces`. In a loop of its own, for the wide registers again.
+    /// `pieces`. A loop of its own, so that it vectorizes.
     #[inline(always)]
     fn number(to: &mut [u32], block: &[ValueT], spec: PieceSpec) {
         for (to, &d) in to.iter_mut().zip(block) {
@@ -179,6 +210,105 @@ impl ShortEdge {
                 *place += (numbers[v] != spec.pieces) as u32;
             }
         }
+    }
+
+    /// The edges of the rows `lowest..=highest` into the places `own` names:
+    /// a line of 8 edges at a time where `lines` asks for it, one by one
+    /// otherwise.
+    ///
+    /// # Safety
+    /// As for `scatter_rows`, and the block of `edges` starts at a multiple of
+    /// 8 bytes when `lines` is set.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn scatter(
+        lengths: &[ValueT],
+        first: usize,
+        lowest: usize,
+        highest: usize,
+        own: &mut [u32],
+        edges: ScatterPtr,
+        spec: PieceSpec,
+        lines: bool,
+    ) {
+        #[cfg(target_arch = "x86_64")]
+        if lines {
+            return Self::scatter_lines(lengths, first, lowest, highest, own, edges, spec);
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        let _ = lines;
+        Self::scatter_rows(lengths, first, lowest, highest, own, edges, spec)
+    }
+
+    /// The edges of the rows `lowest..=highest` into the places `own` names, as
+    /// `scatter_rows` does, a line of 8 edges of a piece at a time: the line is
+    /// written with stores that do not read the line of the block first. The
+    /// first edges of a piece and the last ones, which do not fill a line, go
+    /// with ordinary stores.
+    ///
+    /// # Safety
+    /// As for `scatter_rows`, and the block of `edges` starts at a multiple of
+    /// 8 bytes.
+    #[cfg(target_arch = "x86_64")]
+    unsafe fn scatter_lines(
+        lengths: &[ValueT],
+        first: usize,
+        lowest: usize,
+        highest: usize,
+        own: &mut [u32],
+        edges: ScatterPtr,
+        spec: PieceSpec,
+    ) {
+        use std::arch::x86_64::_mm_sfence;
+        let pieces = spec.pieces as usize;
+        let mut numbers = vec![0u32; highest.max(1024)];
+        // a line of 8 edges for every piece, and how many it holds
+        let mut lines = vec![[0u64; 8]; pieces];
+        let mut fill = vec![0u8; pieces];
+        // The first edges of a piece go with ordinary stores, up to the place
+        // where a line of the block begins.
+        let bias = (edges.0 as usize / 8) % 8;
+        let mut head = vec![0u8; pieces];
+        for k in 0..pieces {
+            head[k] = ((8 - ((bias + own[k] as usize) % 8)) % 8) as u8;
+        }
+        for u in (lowest..=highest).rev() {
+            let at = first + u * (u - 1) / 2;
+            let row = &lengths[at..at + u];
+            let numbers = &mut numbers[..u];
+            Self::number(numbers, row, spec);
+            for v in (0..u).rev() {
+                let k = numbers[v] as usize;
+                if k == pieces {
+                    continue;
+                }
+                // an edge is 8 bytes, and so is a u64
+                let bits = std::mem::transmute::<Self, u64>(Self::new(row[v], u, v));
+                if head[k] > 0 {
+                    head[k] -= 1;
+                    edges.write_bits(own[k], bits);
+                    own[k] += 1;
+                    continue;
+                }
+                let at = fill[k] as usize;
+                lines[k][at] = bits;
+                if at == 7 {
+                    edges.write_line(own[k], &lines[k]);
+                    own[k] += 8;
+                    fill[k] = 0;
+                } else {
+                    fill[k] = (at + 1) as u8;
+                }
+            }
+        }
+        for k in 0..pieces {
+            for i in 0..fill[k] as usize {
+                edges.write_bits(own[k], lines[k][i]);
+                own[k] += 1;
+            }
+        }
+        // the stores that do not go through the cache are there before the
+        // sort reads the edges
+        _mm_sfence();
     }
 
     /// The bits of a length that its piece leaves out, `width` at a time.
@@ -346,11 +476,25 @@ impl ShortEdge {
         // Every range writes its edges, the longest row first. The places of
         // two ranges never meet: within a piece they follow one another.
         let edges_at = ScatterPtr(edges.as_mut_ptr());
+        // Lines of 8 edges written without reading the line of the block first
+        // pay from STREAM_FROM threads on, and want a block that starts at a
+        // multiple of 8 bytes (docs/adr/0020).
+        #[cfg(target_arch = "x86_64")]
+        let lines = threads >= STREAM_FROM
+            && edges_at.0 as usize % 8 == 0
+            && !crate::switches::forced("ASAPH_SCATTER_PLAIN").unwrap_or(false);
+        #[cfg(not(target_arch = "x86_64"))]
+        let lines = false;
         Self::over_ranges(threads, &ranges, |index, (lowest, highest)| {
             let mut own = offsets[index].clone();
             // SAFETY: the places of `own` belong to this range alone, and every
-            // one of them lies inside the block of `edges`.
-            unsafe { Self::scatter_rows(lengths, first, lowest, highest, &mut own, edges_at, spec) }
+            // one of them lies inside the block of `edges`; `lines` is only set
+            // when the block starts at a multiple of 8 bytes.
+            unsafe {
+                Self::scatter(
+                    lengths, first, lowest, highest, &mut own, edges_at, spec, lines,
+                )
+            }
         });
         edges.truncate(count);
         if shift == 0 {
@@ -402,8 +546,9 @@ impl ShortEdge {
         edges
     }
 
-    /// What `work` gives for every range, on `threads` threads of a pool of its
-    /// own when there are more than one, on the calling thread otherwise.
+    /// What `work` gives for every range, on `threads` threads of the pool of
+    /// the process when there are more than one, on the calling thread
+    /// otherwise.
     fn over_ranges<T: Send>(
         threads: usize,
         ranges: &[(usize, usize)],
@@ -466,7 +611,7 @@ mod tests {
                     }
                     ShortEdge::sort(&mut plain);
                     let keys = |e: &[ShortEdge]| e.iter().map(ShortEdge::key).collect::<Vec<_>>();
-                    for threads in [1, 3] {
+                    for threads in [1, 3, 4, 8] {
                         let quick = ShortEdge::sorted_from_on(&lengths, threshold, threads);
                         assert_eq!(
                             keys(&plain),

@@ -42,6 +42,19 @@ pub(crate) fn prep_threads() -> usize {
     number("RAYON_NUM_THREADS").filter(|&n| n > 1).unwrap_or(1)
 }
 
+/// The most threads that read a file of lengths (docs/adr/0018).
+const READ_THREADS_MAX: usize = 8;
+
+/// How many threads may read a file of `lengths` lengths: what `prep_threads`
+/// gives, at most `READ_THREADS_MAX`, and one below `PARALLEL_FROM`
+/// (docs/adr/0018).
+pub fn read_threads(lengths: usize) -> usize {
+    if lengths < crate::utils::PARALLEL_FROM {
+        return 1;
+    }
+    prep_threads().min(READ_THREADS_MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse;

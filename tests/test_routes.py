@@ -110,6 +110,26 @@ def test_reading_and_sorting_on_threads_change_nothing(monkeypatch):
                     assert everything(ripser(d, **how)) == want, (kind, n, threads)
 
 
+def test_the_threads_of_the_pass_change_nothing(monkeypatch, capfd):
+    """From 2^22 lengths on the groups of equal length are looked at and the
+    edges are scattered on several threads: the bars and the cocycles are what
+    one thread gives."""
+    d = KINDS["circle"](3000, np.random.default_rng(29))
+    how = dict(maxdim=1, coeff=47, distance_matrix=True, do_cocycles=True)
+    want = everything(ripser(d, **how))
+    for threads in ("4", "8"):
+        for switches in ({}, {"ASAPH_APPLIES_SEQ": "1"}, {"ASAPH_SCATTER_PLAIN": "1"}):
+            with monkeypatch.context() as m:
+                m.setenv("RAYON_NUM_THREADS", threads)
+                m.setenv("ASAPH_STATS", "1")
+                for switch, value in switches.items():
+                    m.setenv(switch, value)
+                assert everything(ripser(d, **how)) == want, (threads, switches)
+                # the pass over the edges is the way taken, so that the
+                # switches have something to switch
+                assert "PASSSTATS dim=1" in capfd.readouterr().err
+
+
 def test_few_lengths_are_not_walked_for_every_column(monkeypatch, capfd):
     """Every edge shares its length with thousands here. A column of a few terms
     has to do without them."""
