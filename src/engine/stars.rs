@@ -312,9 +312,10 @@ struct Ahead<'a> {
     /// H1 is all that is asked for.
     first_only: bool,
     near: &'a mut [u64],
-    /// H1: the pairs with a label and the nonzero words of their rows.
+    /// H1: the pairs with a label.
     labelled: &'a [u64],
-    marks: &'a [u64],
+    /// H1: the points with a label at all (docs/adr/0021).
+    flag: &'a [u8],
     /// H2: the pairs with a row and how many of them a point is in.
     plane: &'a [u64],
     held: &'a [u32],
@@ -332,7 +333,6 @@ struct Ahead<'a> {
 /// The processor must have the instructions of `L`.
 #[inline(always)]
 unsafe fn skip<L: Lane>(words: usize, a: &mut Ahead, s: &mut Scratch) -> (usize, Option<Link>) {
-    let top = words.div_ceil(64);
     let edges = a.edges;
     // the first edge of the length at hand
     let mut from = 0;
@@ -352,8 +352,7 @@ unsafe fn skip<L: Lane>(words: usize, a: &mut Ahead, s: &mut Scratch) -> (usize,
             }
         }
         let (u, v) = e.ends();
-        let labels = |x: usize| a.marks[x * top..][..top].iter().any(|&m| m != 0);
-        let labels = labels(u) || labels(v);
+        let labels = a.flag[u] != 0 || a.flag[v] != 0;
         let (p, q) = (&a.labelled[u * words..], &a.labelled[v * words..]);
         let (p, q) = (&p[..words], &q[..words]);
         // the kind of the link, if this edge cannot be passed over
@@ -935,7 +934,7 @@ impl Stars {
             first_only: self.first_only,
             near: &mut rows.near,
             labelled: &rows.labelled,
-            marks: &rows.marks,
+            flag: &rows.flag,
             plane: &self.sheet.plane,
             held: &self.sheet.held,
         };
