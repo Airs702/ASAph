@@ -36,6 +36,45 @@ What the last column does not cover goes through the column reduction. The resul
 is as exact, but takes longer; see [Limits](#limits). Not there: a GPU, `n_perm`,
 and other filtrations than Vietoris-Rips.
 
+### Beside other programs
+
+What other programs for Vietoris-Rips filtrations offer of this: ✅ yes, 🟡 in
+part, ❌ no. The last two rows say how many times as long as ASAph each takes.
+
+| | **ASAph** | PCPH | ripser-<br>forest | holos | RedZeD | ripser<br>.py | giotto<br>-ph | GUDHI |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Cocycles of the bars | ✅ | ❌ | ❌ | 🟡<sup>1</sup> | ❌ | ✅ | ❌ | ❌ |
+| Cycles of the bars | ❌ | 🟡<sup>1</sup> | ❌ | 🟡<sup>1</sup> | ❌ | ❌ | ❌ | 🟡<sup>2</sup> |
+| Modulo odd primes | ✅<br>≤&nbsp;251 | ❌ | ❌ | ✅<br>≤&nbsp;32,749 | ❌ | ✅<br>≤&nbsp;251 | ✅<br>≤&nbsp;127 | ✅<br>≤&nbsp;65,521 |
+| Dimension 3 and up | ✅<br>≤&nbsp;15 | ✅ | ✅<br>≤&nbsp;6 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Points, any metric | ✅ | 🟡<sup>3</sup> | 🟡<sup>3</sup> | ✅ | 🟡<sup>3</sup> | ✅ | ✅ | 🟡<sup>2</sup> |
+| Sparse matrices | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ |
+| Python | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Command line | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ |
+| Package on PyPI | ❌<sup>4</sup> | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Library | ✅<br>Rust | ✅<br>C++ | ❌ | ✅<br>Rust | ✅<br>C++ | ✅<br>C++ | 🟡<sup>5</sup> | ✅<br>C++ |
+| Several threads | 🟡<sup>6</sup> | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | 🟡<sup>7</sup> |
+| Other filtrations | ❌ | 🟡<sup>8</sup> | ❌ | ✅ | ❌ | 🟡<sup>9</sup> | 🟡<sup>8</sup> | ✅ |
+| Time, dimension&nbsp;2 | **1** | 2.9 | 6.2 | ≈&nbsp;20 | 395 | 1,370 | 146 | 961 |
+| Time, dimension&nbsp;1 | **1** | 1.2 | 1.3 | ≈&nbsp;4 | 4.4 | 37 | 44 | 31 |
+
+<sup>1</sup> in dimension 1 only; <sup>2</sup> in C++, not in Python; <sup>3</sup> Euclidean only; other metrics through a matrix of distances; <sup>4</sup> not yet; <sup>5</sup> a C++ header without documentation; <sup>6</sup> to read, to sort and to look for the columns; one reduces them; <sup>7</sup> several matrices side by side; <sup>8</sup> weighted Rips; <sup>9</sup> images, in dimension 0.
+
+PCPH and ripser-forest come nearest in time; they give bars modulo 2 and no
+cocycles. ripser.py gives a cocycle for every bar and takes odd primes; in
+dimension 2 it needs over a thousand times as long. ASAph was written to have
+both. What it does not have: representative cycles, the simplices at which a bar
+begins and ends, other filtrations, a reduction on several threads, an
+approximation for many points, and like the seven beside it, a GPU. The general
+library among them is GUDHI.
+
+The versions are those of 25 December 2026.
+[docs/OTHER_PROGRAMS.md](docs/OTHER_PROGRAMS.md) says for every mark where it was
+seen, has Ripser and Ripser++ too (the second runs on a GPU), and names what these
+programs do that no row asks for. The times are medians of the ratios on the
+matrices of [the timing](#how-fast-it-is), giotto-ph with 16 threads, the others
+with one; those of holos are informal.
+
 ## How fast it is
 
 <picture>
@@ -208,8 +247,9 @@ cargo clippy --all-targets --features python -- -D warnings
 change that alters a bar or a cocycle, or their order, is a bug.
 
 Every push that changes more than documents runs all of this on GitHub
-(`.github/workflows/ci.yml`): on Linux with the oldest and the newest Python and
-with the oldest Rust, and for `main` on macOS (Apple processor) and Windows too.
+(`.github/workflows/ci.yml`): on Linux with the oldest and the newest Python, on
+an ARM processor and with the oldest Rust, and for `main` on macOS (Apple
+processor) and Windows too.
 
 A release is made by `.github/workflows/release.yml`. Set the version in
 `Cargo.toml` and `CHANGELOG.md` and push the tag `v` with that version: wheels for
@@ -296,6 +336,7 @@ where the system gives them to those who ask.
 | `src/python.rs`, `python/asaph` | the Python package |
 | `src/main.rs` | the program |
 | `docs/METHOD.md`, `docs/WHY_FAST.md` | how it works; what makes it fast, measured |
+| `docs/OTHER_PROGRAMS.md` | what other programs offer, and where that was seen |
 | `docs/adr` | why it is built this way: one record for each decision |
 | `benchmarks` | timings and the scripts that made them |
 | `.github/workflows` | the checks of every push, and the wheels for a release |

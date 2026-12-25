@@ -80,9 +80,9 @@ axes are logarithmic. The numbers are in the tables "more points".
   an NVIDIA A100 with 80 GB.
 
 The bars of ASAph, PCPH and ripser-forest were compared: modulo 2 they are equal
-in all 539 comparisons. Modulo 47 and modulo 2 differ in 9 of them. This is a
-property of the data, not an error; on the five that ripser.py was tried on, it
-gives the same two answers. Of the older engines giotto-ph, in two of three
+in all 539 comparisons. Modulo 47 and modulo 2 differ in 9 of the 536 that were
+run with both. This is a property of the data, not an error; on the five that
+ripser.py was tried on, it gives the same two answers. Of the older engines giotto-ph, in two of three
 runs, and Ripser have one bar less on one matrix each, and Ripser++ leaves out
 the bars that never end.
 
