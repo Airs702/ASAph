@@ -22,5 +22,20 @@ features = ["extension-module"]
 module-name = "asaph._core"
 python-source = "python"
 
+[tool.cibuildwheel]
+build = ["cp311-*", "cp312-*", "cp313-*", "cp314-*"]
+# none for Alpine Linux
+skip = ["*-musllinux_*"]
+test-requires = ["pytest>=8", "tqdm"]
+test-command = "pytest -q {project}/tests"
+
+[tool.cibuildwheel.linux]
+# the containers in which the wheels are built have no Rust
+before-all = "curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal"
+environment = { PATH = "$HOME/.cargo/bin:$PATH" }
+
+[tool.cibuildwheel.macos]
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

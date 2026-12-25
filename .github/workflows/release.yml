@@ -1,0 +1,107 @@
+# Wheels for every system. A tag v0.1.0 builds and tests them and puts them into
+# a draft of a release, which a person publishes. Started by hand it only builds
+# and tests. PyPI gets them from a tag only if the variable PUBLISH_TO_PYPI of
+# the repository is "yes" and PyPI knows this workflow as a trusted publisher.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: The tag is the version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          test "$GITHUB_REF_NAME" = "v$version" || { echo "the tag is $GITHUB_REF_NAME, Cargo.toml says $version"; exit 1; }
+
+  wheels:
+    name: Wheels, ${{ matrix.name }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Linux x86_64, os: ubuntu-latest}
+          - {name: Linux ARM, os: ubuntu-24.04-arm}
+          - {name: macOS ARM, os: macos-latest}
+          - {name: macOS Intel, os: macos-15-intel}
+          - {name: Windows, os: windows-latest}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      # what is built and how it is tested: [tool.cibuildwheel] in pyproject.toml
+      - uses: pypa/cibuildwheel@v4.4.0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.os }}
+          path: wheelhouse/*.whl
+          retention-days: 7
+
+  sdist:
+    name: Source archive
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install build && python -m build --sdist
+      # it builds without the repository around it
+      - run: cd /tmp && python -m pip install "$GITHUB_WORKSPACE"/dist/*.tar.gz && python -c 'import asaph; print(asaph.__version__)'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-source
+          path: dist/*.tar.gz
+          retention-days: 7
+
+  draft:
+    name: Draft of the release
+    needs: [wheels, sdist]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      # the part of CHANGELOG.md about this version
+      - run: awk -v v="## ${GITHUB_REF_NAME#v}" 'index($0, v) == 1 {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "ASAph ${GITHUB_REF_NAME#v}" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  pypi:
+    name: PyPI
+    needs: [wheels, sdist]
+    if: startsWith(github.ref, 'refs/tags/') && vars.PUBLISH_TO_PYPI == 'yes'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
