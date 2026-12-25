@@ -150,7 +150,8 @@ runs on 63 other matrices, without a difference.
 
 ## Build
 
-Rust 1.87, Python 3.11 or newer and [maturin](https://www.maturin.rs) are needed.
+A 64-bit system, Rust 1.87, Python 3.11 or newer and [maturin](https://www.maturin.rs) are
+needed.
 
 ```bash
 pip install maturin

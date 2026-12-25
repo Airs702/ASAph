@@ -24,6 +24,8 @@ python-source = "python"
 
 [tool.cibuildwheel]
 build = ["cp311-*", "cp312-*", "cp313-*", "cp314-*"]
+# the engine needs a 64-bit system
+archs = ["auto64"]
 # none for Alpine Linux
 skip = ["*-musllinux_*"]
 test-requires = ["pytest>=8", "tqdm"]

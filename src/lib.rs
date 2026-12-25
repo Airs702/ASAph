@@ -23,6 +23,9 @@
 //! # Ok::<(), String>(())
 //! ```
 
+#[cfg(not(target_pointer_width = "64"))]
+compile_error!("ASAph needs a 64-bit system");
+
 mod engine;
 mod matrix;
 #[cfg(feature = "python")]
