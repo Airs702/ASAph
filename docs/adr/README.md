@@ -39,10 +39,12 @@ needs a reason names the record, `docs/adr/0004`.
 - Many numbers were measured on older engines, in which the column reduction did
   nearly everything. They say why a thing was built, not what it is worth now:
   today the columns do only what the pass over the edges does not take.
-- The matrices and the other programs are described in that file too. The 42
-  matrices from recordings are among its 60 for dimension 2; the two of
-  1,600 points are `Q_M1` and `Rday1_M2`. holos is named at the end of
-  [METHOD.md](../METHOD.md).
+- `a6000-1` and `a6000-2` are two other machines, each with an Intel Xeon W-2255
+  (10 cores, 20 threads).
+- The matrices and the other programs are described in that file too. The 60
+  matrices for dimension 2, 42 of them from recordings, and the 440 for dimension 1
+  are its 57 and 436 and seven whose data are not published; the two of 1,600 points
+  are `Q_M1` and `Rday1_M2`. holos is named at the end of [METHOD.md](../METHOD.md).
 - The formal times are in benchmarks/README.md, some others in
   [WHY_FAST.md](../WHY_FAST.md) and in the comments of the first commit
   (`git show 617545c:src/...`). The rest come from the notes of the

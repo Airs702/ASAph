@@ -1,7 +1,8 @@
-# Wheels for every system. A tag v0.1.0 builds and tests them and puts them into
-# a draft of a release, which a person publishes. Started by hand it only builds
-# and tests. PyPI gets them from a tag only if the variable PUBLISH_TO_PYPI of
-# the repository is "yes" and PyPI knows this workflow as a trusted publisher.
+# Wheels for every system. A tag such as v1.0.0 builds and tests them and puts them
+# into a draft of a release, which a person publishes. Started by hand on a branch it
+# only builds and tests. When the draft is there, PyPI gets the same files if the
+# variable PUBLISH_TO_PYPI of the repository is "yes", PyPI knows this workflow as a
+# trusted publisher, and a reviewer of the environment "pypi" approves.
 name: Release
 
 on:
@@ -49,7 +50,7 @@ jobs:
         with:
           name: dist-${{ matrix.os }}
           path: wheelhouse/*.whl
-          retention-days: 7
+          retention-days: 30
 
   sdist:
     name: Source archive
@@ -68,7 +69,7 @@ jobs:
         with:
           name: dist-source
           path: dist/*.tar.gz
-          retention-days: 7
+          retention-days: 30
 
   draft:
     name: Draft of the release
@@ -86,13 +87,19 @@ jobs:
           merge-multiple: true
       # the part of CHANGELOG.md about this version
       - run: awk -v v="## ${GITHUB_REF_NAME#v}" 'index($0, v) == 1 {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "ASAph ${GITHUB_REF_NAME#v}" --notes-file notes.md
+      - run: |
+          # a draft that an earlier try left is replaced, a published release never
+          if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$GITHUB_REF_NAME" --yes
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "ASAph ${GITHUB_REF_NAME#v}" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
 
   pypi:
     name: PyPI
-    needs: [wheels, sdist]
+    # after the draft: what PyPI has cannot be replaced
+    needs: [draft]
     if: startsWith(github.ref, 'refs/tags/') && vars.PUBLISH_TO_PYPI == 'yes'
     runs-on: ubuntu-latest
     environment: pypi

@@ -206,6 +206,8 @@ def test_options_that_make_no_sense_are_refused():
         _core.ripser_square(np.zeros((3, 4)), 1, 1.0, 2, False)
     with pytest.warns(UserWarning, match="n_perm"):
         ripser(d, distance_matrix=True, n_perm=5)
+    with pytest.warns(UserWarning, match="taken as points"):
+        ripser(d)
 
 
 def test_highest_dimension():

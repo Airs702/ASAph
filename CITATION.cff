@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use ASAph in your work, please cite it as below."
+type: software
+title: "ASAph: exact persistent cohomology of Vietoris-Rips filtrations"
+authors:
+  - family-names: "Tuerhong"
+    given-names: "Aiersi"
+  - family-names: "He"
+    given-names: "Sichao"
+version: 1.0.0
+date-released: 2026-12-25
+license: Apache-2.0
+repository-code: "https://github.com/Airs702/ASAph"
+keywords:
+  - persistent homology
+  - persistent cohomology
+  - topological data analysis
+  - Vietoris-Rips

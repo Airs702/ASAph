@@ -16,7 +16,9 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// What to compute, and how to tell about it.
+/// What to compute, and how to tell about it. Take `Options::default()` and
+/// change its fields.
+#[non_exhaustive]
 pub struct Options {
     /// The highest dimension wanted.
     pub max_dim: i32,

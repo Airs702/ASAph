@@ -22,9 +22,9 @@ cache of a core. `flag` is 12 KB. In one run over g12000 `skip` passed over
 
 Whole runs of this repository with and without the change, from start to exit,
 in seconds (2026-12-25, a6000-1, Intel Xeon W-2255, cpus 0 to 9 with ten
-threads, `ASAPH_PRETOUCH=0`, dimension 1, modulus 47, the threshold of the
-matrix for g12000 and g4000 and `--cocycles` for cloud 12000, three runs each,
-not the formal protocol, load below 0.5, other programs not recorded):
+threads, dimension 1, modulus 47, the threshold of the matrix for g12000 and
+g4000 and `--cocycles` for cloud 12000, three runs each, not the formal protocol,
+load below 0.5, other programs not recorded):
 
 | Matrix | Points | Without | With `flag` |
 |---|---|---|---|

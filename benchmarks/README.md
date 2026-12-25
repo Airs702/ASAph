@@ -1,17 +1,19 @@
 # Timings
 
-Formal timing of 2026-12-23. ASAph is the program of this repository on one
-thread, coefficients modulo 47. The two newest engines beside it, PCPH and
-ripser-forest, know modulo 2 only and give no cocycles.
+Formal timing of 2026-12-23. ASAph is the first build of this repository, of that day,
+on one thread, coefficients modulo 47; the
+[front page](../README.md#are-the-results-right) says what has changed since. The two
+newest engines beside it, PCPH and ripser-forest, know modulo 2 only and give no
+cocycles. Perseus 6 was not timed.
 
-**Dimension 2.** On all 60 matrices, 59 of 1,200 points and one of 499, ASAph is
+**Dimension 2.** On all 57 matrices, 56 of 1,200 points and one of 499, ASAph is
 the fastest of the engines measured: 0.048 s in the median, PCPH 0.141 s,
-ripser-forest 0.318 s (0.122 s with 16 threads). At 4,000 points it is 1.26,
+ripser-forest 0.325 s (0.123 s with 16 threads). At 4,000 points it is 1.26,
 6.48 and 11.1 s.
 
-**Dimension 1.** Close together. In the median of 440 matrices 0.024 s against
-0.028 and 0.031 s; ASAph is faster than PCPH on 357 of them and the fastest of
-the engines measured on 321.
+**Dimension 1.** Close together. In the median of 436 matrices 0.024 s against
+0.028 and 0.031 s; ASAph is faster than PCPH on 354 of them and the fastest of
+the engines measured on 318.
 
 **Where it is not the fastest.**
 
@@ -47,7 +49,8 @@ axes are logarithmic. The numbers are in the tables "more points".
   number in the name.
 - Three repetitions. In dimension 2 from 6,000 points on ASAph ran three times
   and the others once. ripser.py 0.7.1 ran once on every matrix. At most 600 s
-  for one matrix: ripser.py 0.7.0 was stopped on one of the 60, each time.
+  for one matrix: ripser.py 0.7.0 was stopped on one of the 57, each time, and
+  giotto-ph on another in one of three runs.
 - Programs are timed from their start to their exit, so reading the matrix and
   printing the bars count.
 - The tables "The call alone" time the call from Python, modulo 47, with the
@@ -63,15 +66,18 @@ axes are logarithmic. The numbers are in the tables "more points".
   66 MB in the median. The older engines ran up to 25 matrices of dimension 1 in
   one process, so the megabytes are left out there.
 - There were two runs on the same evening. The first timed a trial build of
-  this engine and all the programs, the second the build of this repository,
+  this engine and all the programs, the second the first build of this repository,
   PCPH and ripser-forest on one thread, without repeating what does not depend
   on it. So ripser-forest with 16 threads, and the other programs in the tables
   "more points" and "public data", come from the first. Where both runs have a
-  number, the medians differ by 5.4 % at most.
+  number, the medians over the 57 and over the 436 matrices differ by 5.5 % at
+  most. Single matrices differ more, above all the small ones: in dimension 1
+  `sphere_3_192` took ASAph 0.0090 s in the first run, more than ripser-forest, and
+  0.0058 s in the second.
 - The other engines in the tables "The call alone" were timed on the same machine
   by the same rules between 2026-12-17 and 12-23, not in these runs. To see
   whether the machine was as fast as then, canns-lib of 12-22 ran once more on
-  every matrix in the first run: 1.28 s against 1.30 s in dimension 2, 0.037 s
+  every matrix in the first run: 1.27 s against 1.29 s in dimension 2, 0.037 s
   both times in dimension 1.
 - Numbers in brackets behind a time are megabytes. "Slower by" is the median of
   the ratios of the single matrices, with the lowest and the highest.
@@ -82,8 +88,9 @@ axes are logarithmic. The numbers are in the tables "more points".
 The bars of ASAph, PCPH and ripser-forest were compared: modulo 2 they are equal
 in all 539 comparisons. Modulo 47 and modulo 2 differ in 9 of the 536 that were
 run with both. This is a property of the data, not an error; on the five that
-ripser.py was tried on, it gives the same two answers. Of the older engines giotto-ph, in two of three
-runs, and Ripser have one bar less on one matrix each, and Ripser++ leaves out
+ripser.py was tried on, it gives the same two answers. Of the older engines Ripser
+has one bar less on one of the 436 matrices, and giotto-ph, in two of three runs, on
+one of the seven that no table lists (see [Matrices](#matrices)). Ripser++ leaves out
 the bars that never end.
 
 ## Programs
@@ -110,10 +117,16 @@ more time there and ripser-forest 8 % less.
 
 ## Matrices
 
-- 440 for dimension 1 and 60 for dimension 2: 434 and 42 of them from neural
-  recordings, the others synthetic or from artificial networks. The larger ones,
-  `g1200` to `g12000`, are drawn from one recording of grid cells. None of them
-  is part of this repository.
+- 436 for dimension 1 and 57 for dimension 2: 433 and 40 of them from neural
+  recordings that others have published ([below](#where-the-recordings-come-from)), the
+  others synthetic or from artificial networks. The larger ones, `g1200` to `g12000`,
+  are drawn from one recording of grid cells, a module of Gardner et al. 2022. None of
+  them is part of this repository.
+- Seven more, four for dimension 1 and three for dimension 2, were run with them:
+  three from recordings and four from artificial networks. Their data are not
+  published, and no table lists them. Where this page, the front page and
+  [docs](../docs) speak of 440, 60, 42 or 500 matrices, and in the counts of
+  comparisons, they are among them.
 - `Q_M1` and `Rday1_M2` are two modules of grid cells (Gardner et al. 2022),
   prepared in two ways. With `gardner_` in front: 1,200 points with the distances
   of a fuzzy neighbour graph, where a third of the pairs has none. Without it:
@@ -122,11 +135,41 @@ more time there and ripser-forest 8 % less.
   RedZeD paper (arXiv 2606.06310). Five of them are downloads from
   ripser-benchmark and PH-roadmap on GitHub, the others are drawn with seed 0.
 
+### Where the recordings come from
+
+We thank the groups that have published these data. The first column is the beginning of
+a name in `results.csv`; `_neg`, `__positive` and `__MASK` are labels of our own files
+and do not matter here.
+
+| Name | Recordings | Matrices | Study | Data |
+|---|---|---|---|---|
+| | *Dimension 2* | 40 | | |
+| `rat_vollan`, `sleep` | rat, medial entorhinal cortex (MEC), awake and asleep | 13 | Vollan et al., Nature 2025 | [10.25493/r5fr-edg](https://doi.org/10.25493/r5fr-edg) |
+| `mouse_campbell` | mouse, MEC, virtual track | 12 | Campbell et al., Cell Reports 2021 | [10.25452/figshare.plus.15041316](https://doi.org/10.25452/figshare.plus.15041316) |
+| `xmaze` | mouse, MEC, X-maze | 9 | Aery Jones et al., Nature Neuroscience 2026 | [DANDI 001701](https://dandiarchive.org/dandiset/001701) |
+| `titmouse` | titmouse, hippocampus | 3 | Applegate et al., Current Biology 2023 | [10.5061/dryad.w9ghx3fv1](https://doi.org/10.5061/dryad.w9ghx3fv1) |
+| `rat_gardner` | rat, MEC | 1 | Gardner et al., Nature 2022 | [10.6084/m9.figshare.16764508](https://doi.org/10.6084/m9.figshare.16764508) |
+| `wen` | mouse, MEC, open field | 1 | Wen et al., Nature 2024 | [10.17632/2n4t9bw3xz.1](https://doi.org/10.17632/2n4t9bw3xz.1) |
+| `pigeon_reynaert` | pigeon, optic tectum | 1 | Reynaert et al., Current Biology 2023 | [10.17632/z9d9mpm2sk.2](https://doi.org/10.17632/z9d9mpm2sk.2) |
+| | *Dimension 1* | 433 | | |
+| `fish_tanaka` | zebrafish, hindbrain | 181 | Tanaka and Portugues, Nature 2026 | [10.5281/zenodo.17233579](https://doi.org/10.5281/zenodo.17233579) |
+| `macaque_images`, `macaque_time` | macaque, visual and inferotemporal cortex | 105 | Li et al., Nature Neuroscience 2026 | [10.57760/sciencedb.33556](https://doi.org/10.57760/sciencedb.33556) |
+| `mouse_ultraslow` | mouse, MEC, parasubiculum and visual cortex | 71 | Gonzalo Cogno et al., Nature 2024 | [10.25493/skkx-4w3](https://doi.org/10.25493/skkx-4w3) |
+| `fish_petrucco` | zebrafish larva, hindbrain | 35 | Petrucco et al., Nature Neuroscience 2023 | [10.5281/zenodo.7715850](https://doi.org/10.5281/zenodo.7715850) |
+| `low` | mouse, MEC, virtual track | 27 | Low et al., Neuron 2021 | [10.17632/hntn6m2pgk.1](https://doi.org/10.17632/hntn6m2pgk.1) |
+| `rat_hd` | rat, head-direction cells | 3 | Vollan et al., Nature 2025 and Science 2026 | [10.25493/r5fr-edg](https://doi.org/10.25493/r5fr-edg), [10.25493/916j-db7](https://doi.org/10.25493/916j-db7) |
+| `fly` | fruit fly, ellipsoid body | 3 | Basnak et al., Nature Neuroscience 2025 | [DANDI 000289](https://dandiarchive.org/dandiset/000289) |
+| `mouse_v1` | mouse, visual cortex | 2 | Tilbury et al., bioRxiv 2025 | [10.6084/m9.figshare.30657425](https://doi.org/10.6084/m9.figshare.30657425) |
+| `worm` | *C. elegans*, whole brain | 2 | Kato et al., Cell 2015; Atanas et al., Cell 2023 | the collection of Simeon et al. 2024, [arXiv 2411.12091](https://arxiv.org/abs/2411.12091) |
+| `rat_ca1` | rat, hippocampus | 1 | Grosmark and Buzsáki, Science 2016 | [DANDI 000044](https://dandiarchive.org/dandiset/000044) |
+| `macaque_m1` | macaque, motor cortex | 1 | Churchland et al., Neuron 2010; Pei et al. 2021 | [DANDI 000138](https://dandiarchive.org/dandiset/000138) |
+| `mouse_adn` | mouse, anterodorsal thalamus | 1 | Ajabi et al., Nature 2023 | [10.6084/m9.figshare.21792689](https://doi.org/10.6084/m9.figshare.21792689) |
+| `mouse_posub` | mouse, postsubiculum | 1 | Duszkiewicz et al., Nature Neuroscience 2024 | [DANDI 000939](https://dandiarchive.org/dandiset/000939) |
+
 ## Files
 
 - `results.csv`: seconds and megabytes of every matrix, medians over the
-  repetitions, for the programs of the two runs. Recordings that are not
-  published have a number instead of a name.
+  repetitions, for the programs of the two runs.
 - `formal.py`: one set of matrices, all programs, as it ran. With it go
   `child_py.py`, the process in which the engines for Python are timed,
   `guard.py`, which waits for a quiet machine, and `runone.c`, which runs a
@@ -143,63 +186,63 @@ more time there and ripser-forest 8 % less.
 
 "o3_4096" in dimension 1 takes ASAph 0.50 s modulo 2, about as long as PCPH.
 
-### Dimension 2, 60 matrices of 499 to 1,200 points
+### Dimension 2, 57 matrices of 499 to 1,200 points
 
 | Program | Seconds | MB | Slower than ASAph by | ASAph is faster on |
 | --- | --- | --- | --- | --- |
 | **ASAph** | 0.048 | 11 |  |  |
-| PCPH | 0.141 | 15 | 2.9 (1.8 to 11.2) | 60 of 60 |
-| ripser-forest | 0.318 | 72 | 6.2 (2.5 to 9.9) | 60 of 60 |
-| ripser-forest, 16 threads | 0.122 | 78 | 2.6 (1.7 to 4.8) | 60 of 60 |
+| PCPH | 0.141 | 15 | 2.9 (1.8 to 11.2) | 57 of 57 |
+| ripser-forest | 0.325 | 72 | 6.3 (2.5 to 9.9) | 57 of 57 |
+| ripser-forest, 16 threads | 0.123 | 77 | 2.6 (1.7 to 4.8) | 57 of 57 |
 
-ASAph is the fastest of these on 60 of 60 matrices. Modulo 2 it takes 0.049 s.
+ASAph is the fastest of these on 57 of 57 matrices. Modulo 2 it takes 0.049 s.
 
 | The call alone | Seconds | MB | Slower than ASAph by | ASAph is faster on |
 | --- | --- | --- | --- | --- |
-| **ASAph** | 0.043 | 67 |  |  |
+| **ASAph** | 0.042 | 67 |  |  |
 | **ASAph, with cocycles** | 0.050 | 69 |  |  |
-| canns-lib of 12-22, 16 threads | 1.30 | 105 | 27.3 (13.2 to 135) | 60 of 60 |
-| canns-lib of 12-22 | 1.73 | 105 | 38.6 (17.7 to 147) | 60 of 60 |
-| giotto-ph, 16 threads | 6.25 | 366 | 146 (112 to 1,233) | 60 of 60 |
-| canns-lib 0.12.0, GPU and 16 threads | 7.13 | 5,858 | 168 (128 to 1,068) | 60 of 60 |
-| Ripser++, GPU, modulo 2 | 11.2 | 6,775 | 266 (180 to 1,019) | 60 of 60 |
-| canns-lib 0.12.0, 16 threads | 11.6 | 5,695 | 274 (152 to 1,069) | 60 of 60 |
-| RedZeD (a program, modulo 2) | 16.8 | 135 | 395 (90.4 to 523) | 60 of 60 |
-| GUDHI | 41.0 | 307 | 961 (300 to 3,801) | 60 of 60 |
-| ripser.py 0.7.1 | 58.4 | 349 | 1,370 (426 to 4,549) | 60 of 60 |
-| Ripser (a program) | 59.8 | 259 | 1,398 (430 to 4,488) | 60 of 60 |
-| ripser.py 0.7.0 | 71.8 | 348 | 1,648 (593 to 8,666) | 59 of 59 |
+| canns-lib of 12-22, 16 threads | 1.29 | 105 | 27.4 (13.2 to 135) | 57 of 57 |
+| canns-lib of 12-22 | 1.72 | 104 | 38.8 (17.7 to 147) | 57 of 57 |
+| giotto-ph, 16 threads | 6.19 | 359 | 145 (112 to 1,233) | 57 of 57 |
+| canns-lib 0.12.0, GPU and 16 threads | 6.88 | 5,840 | 168 (128 to 1,068) | 57 of 57 |
+| Ripser++, GPU, modulo 2 | 11.1 | 6,755 | 265 (180 to 1,019) | 57 of 57 |
+| canns-lib 0.12.0, 16 threads | 11.5 | 5,673 | 274 (152 to 1,069) | 57 of 57 |
+| RedZeD (a program, modulo 2) | 16.8 | 135 | 395 (90.4 to 523) | 57 of 57 |
+| GUDHI | 41.0 | 290 | 961 (300 to 3,801) | 57 of 57 |
+| ripser.py 0.7.1 | 58.2 | 345 | 1,368 (426 to 4,549) | 57 of 57 |
+| Ripser (a program) | 59.4 | 259 | 1,398 (430 to 4,488) | 57 of 57 |
+| ripser.py 0.7.0 | 71.4 | 344 | 1,648 (593 to 8,666) | 56 of 56 |
 
-With cocycles a matrix takes 1.17 times as long, at most 2.6 times. With 16 threads: 0.043 s.
+With cocycles a matrix takes 1.17 times as long, at most 2.6 times. With 16 threads: 0.042 s.
 
-### Dimension 1, 440 matrices of 97 to 1,200 points
+### Dimension 1, 436 matrices of 97 to 1,200 points
 
 | Program | Seconds | MB | Slower than ASAph by | ASAph is faster on |
 | --- | --- | --- | --- | --- |
 | **ASAph** | 0.024 | 10 |  |  |
-| PCPH | 0.028 | 12 | 1.2 (0.7 to 5.7) | 357 of 440 |
-| ripser-forest | 0.031 | 18 | 1.3 (0.8 to 4.7) | 398 of 440 |
-| ripser-forest, 16 threads | 0.034 | 23 | 1.4 (0.8 to 6.3) | 422 of 440 |
+| PCPH | 0.028 | 12 | 1.2 (0.7 to 5.7) | 354 of 436 |
+| ripser-forest | 0.031 | 18 | 1.3 (0.8 to 4.7) | 394 of 436 |
+| ripser-forest, 16 threads | 0.034 | 23 | 1.4 (0.8 to 6.3) | 418 of 436 |
 
-ASAph is the fastest of these on 321 of 440 matrices. Modulo 2 it takes 0.024 s.
+ASAph is the fastest of these on 318 of 436 matrices. Modulo 2 it takes 0.024 s.
 
 | The call alone | Seconds | Slower than ASAph by | ASAph is faster on |
 | --- | --- | --- | --- |
 | **ASAph** | 0.016 |  |  |
 | **ASAph, with cocycles** | 0.016 |  |  |
-| canns-lib of 12-22, 16 threads | 0.037 | 2.3 (1.2 to 3.1) | 440 of 440 |
-| canns-lib of 12-22 | 0.037 | 2.3 (1.2 to 3.1) | 440 of 440 |
-| RedZeD (a program, modulo 2) | 0.068 | 4.4 (1.8 to 8.5) | 440 of 440 |
-| canns-lib 0.12.0, GPU and 16 threads | 0.326 | 29.9 (6.9 to 247) | 440 of 440 |
-| canns-lib 0.12.0, 16 threads | 0.337 | 30.2 (7.0 to 249) | 440 of 440 |
-| GUDHI | 0.438 | 30.9 (4.4 to 252) | 440 of 440 |
-| Ripser++, GPU, modulo 2 | 0.439 | 32.1 (18.5 to 269) | 440 of 440 |
-| ripser.py 0.7.1 | 0.546 | 37.4 (5.2 to 298) | 440 of 440 |
-| Ripser (a program) | 0.554 | 38.2 (10.9 to 289) | 440 of 440 |
-| giotto-ph, 16 threads | 0.601 | 43.8 (6.7 to 289) | 440 of 440 |
-| ripser.py 0.7.0 | 0.894 | 61.8 (8.0 to 411) | 440 of 440 |
+| canns-lib of 12-22, 16 threads | 0.037 | 2.3 (1.3 to 3.1) | 436 of 436 |
+| canns-lib of 12-22 | 0.037 | 2.3 (1.2 to 3.1) | 436 of 436 |
+| RedZeD (a program, modulo 2) | 0.068 | 4.4 (3.5 to 8.5) | 436 of 436 |
+| canns-lib 0.12.0, GPU and 16 threads | 0.326 | 29.9 (6.9 to 247) | 436 of 436 |
+| canns-lib 0.12.0, 16 threads | 0.336 | 30.2 (7.0 to 249) | 436 of 436 |
+| GUDHI | 0.438 | 31.0 (4.4 to 252) | 436 of 436 |
+| Ripser++, GPU, modulo 2 | 0.439 | 32.1 (18.5 to 269) | 436 of 436 |
+| ripser.py 0.7.1 | 0.546 | 37.4 (5.2 to 298) | 436 of 436 |
+| Ripser (a program) | 0.554 | 38.3 (11.4 to 289) | 436 of 436 |
+| giotto-ph, 16 threads | 0.601 | 43.8 (20.6 to 289) | 436 of 436 |
+| ripser.py 0.7.0 | 0.896 | 61.9 (8.0 to 411) | 436 of 436 |
 
-With cocycles a matrix takes 1.05 times as long, at most 1.3 times. With 16 threads: 0.016 s.
+With cocycles a matrix takes 1.05 times as long, at most 1.2 times. With 16 threads: 0.016 s.
 
 ### Dimension 2, more points
 

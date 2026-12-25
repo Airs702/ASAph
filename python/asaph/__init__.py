@@ -47,8 +47,11 @@ def ripser(
     X : array (n_samples, n_features), or a distance matrix, dense or sparse
         Of a distance matrix only the entries above the diagonal are read, and
         of a sparse one the diagonal too: the births of the points. A pair that
-        a sparse matrix does not list is never joined, and neither is one at
-        distance infinity. A negative distance is refused, unless it is a
+        a sparse matrix does not list, or lists at distance infinity, is never
+        joined. In a dense matrix pairs at distance infinity are left out if
+        they are 5 % of all or more. If there are fewer, every point has one
+        and thresh is infinite, they come in as the last edges, which changes
+        no bar but takes longer. A negative distance is refused, unless it is a
         rounding error of zero or a sparse matrix is taken with maxdim=0.
         Distances are compared as float32.
     maxdim : int
@@ -92,6 +95,8 @@ def ripser(
         warnings.warn("n_perm is not implemented and is ignored")
 
     if not distance_matrix:
+        if X.ndim == 2 and X.shape[0] == X.shape[1] and metric != "precomputed":
+            warnings.warn("X is square, but its rows are taken as points: distance_matrix is False")
         dm = _pairwise_distances(X, metric=metric, **metric_options)
     elif X.shape[0] == X.shape[1]:
         dm = X

@@ -11,7 +11,8 @@ without its diagonals. Two AI assistants did this one after the other, the secon
 with the task to refute the first. If a mark is wrong or out of date, please say
 so.
 
-The front page shows eight of the ten programs, the first six rows and the times.
+[Perseus](https://github.com/viditnanda/Perseus) 6, which is new too, was not looked
+at. The front page shows eight of the ten programs, the first six rows and the times.
 What the rows ask for:
 
 - *cocycles*, *cycles*: one for every bar, handed to the user. ASAph gives
@@ -30,14 +31,14 @@ What the rows ask for:
   plain distances. The flag complex of any weighted graph can be given to each of
   these programs as a matrix, so it does not count here.
 
-The time under the name of a program is the median of the ratios to ASAph over 60
-matrices in dimension 2 and 440 in dimension 1, of at most 1,200 points.
+The time under the name of a program is the median of the ratios to ASAph over 57
+matrices in dimension 2 and 436 in dimension 1, of at most 1,200 points.
 [benchmarks/README.md](../benchmarks/README.md) says how it was measured, and where
 ASAph is not the fastest. giotto-ph ran with 16 threads, Ripser++ on a GPU, the
 others on one thread; PCPH, ripser-forest, RedZeD and Ripser++ modulo 2, the others
 modulo 47. Edge collapse, which giotto-ph and GUDHI offer, was off, because on such
 matrices it made both slower (informal). The numbers of holos are informal too: 42
-matrices, one thread, reading text included.
+matrices in dimension 2 and 40 in dimension 1, one thread, reading text included.
 
 ## PCPH
 
@@ -66,7 +67,7 @@ Not in the table: For bars of dimension 1 of many points it can work within a me
 ## ripser-forest
 
 [Ripser/ripser-forest](https://github.com/Ripser/ripser-forest), commit 21833d1 of 2026-12-22, MIT; three programs.
-Time: 6.2 times as long as ASAph in dimension 2, 1.3 times in dimension 1.
+Time: 6.3 times as long as ASAph in dimension 2, 1.3 times in dimension 1.
 
 | | | Where it was seen |
 |---|---|---|
@@ -184,13 +185,13 @@ Not in the table: It runs in the browser at live.ripser.org. ripser.py, giotto-p
 ## giotto-ph
 
 [giotto-ai/giotto-ph](https://github.com/giotto-ai/giotto-ph), 0.2.4 of 2024-05-30, AGPL 3.
-Time: 146 times as long as ASAph in dimension 2, 44 times in dimension 1.
+Time: 145 times as long as ASAph in dimension 2, 44 times in dimension 1.
 
 | | | Where it was seen |
 |---|---|---|
 | cocycles | ❌ | `do_cocycles` and the like are refused. Pull request 23, open since 2021, would add them. |
 | cycles | ❌ | `return_generators=True` gives the edges at which a bar begins and ends. |
-| coefficients | ✅ primes to 127 | `coeff`. The bars of GUDHI for each of the 31 primes up to 127, on five inputs. Larger primes up to 251 are taken, but those we tried gave another bar or did not end within seconds. |
+| coefficients | ✅ primes to 127 | `coeff`. The bars of GUDHI for each of the 31 primes up to 127, on five inputs. Larger primes up to 251 are accepted; we could not confirm the bars there. |
 | dimension 3 and higher | ✅ | `maxdim`, no fixed limit. Tried up to dimension 10. |
 | points | ✅ | `metric`: any name of scikit-learn, which has nearly all of SciPy, or a function. |
 | sparse matrices | ✅ | A sparse matrix of SciPy with `metric="precomputed"`. |
@@ -208,7 +209,7 @@ Not in the table: Edge collapse before the reduction, `collapse_edges=True`; neg
 ## Ripser++
 
 [simonzhang00/ripser-plusplus](https://github.com/simonzhang00/ripser-plusplus), `master`, commit 30243c0 of 2023-03-16, MIT, with files under Apache 2.0, BSD and LGPL 3.
-Time: 266 times as long as ASAph in dimension 2, 32 times in dimension 1.
+Time: 265 times as long as ASAph in dimension 2, 32 times in dimension 1.
 
 | | | Where it was seen |
 |---|---|---|

@@ -188,24 +188,44 @@ The pass runs on one thread.
 The combination was written for this project. Its parts are known:
 
 - One cocycle for every class alive, the youngest ends: de Silva and
-  Vejdemo-Johansson (2009), de Silva, Morozov and Vejdemo-Johansson (2011).
-- Equal lists of values stored once: Boissonnat, Dey and Maria, *The compressed
-  annotation matrix* (2013); annotations: Dey, Fan and Wang (2014).
-- What one edge can change is read off its link: known, see Adamaszek (2012) and
-  Pritam (2026).
+  Vejdemo-Johansson, [Persistent cohomology and circular
+  coordinates](https://arxiv.org/abs/0905.4887) (2009); de Silva, Morozov and
+  Vejdemo-Johansson, [Dualities in persistent
+  (co)homology](https://arxiv.org/abs/1107.5665) (2011).
+- Equal lists of values stored once: Boissonnat, Dey and Maria, [The compressed
+  annotation matrix](https://arxiv.org/abs/1304.6813) (2013); annotations: Dey, Fan
+  and Wang, [Computing topological persistence for simplicial
+  maps](https://arxiv.org/abs/1208.5018) (2014).
+- What one edge can change is read off its link: known, see Adamaszek, [Splittings
+  of independence complexes and the powers of
+  cycles](https://arxiv.org/abs/1106.6250) (2012), and Pritam, [Homological trimming
+  and regularity of filtrations via local obstruction
+  modules](https://arxiv.org/abs/2609.28160) (2026).
 - To skip or to write down the whole star of an edge (steps 2 and 3), and the
-  search for the point a: PCPH by Arithro Choudhury (MIT). These two steps
-  follow its source closely, and its `docs/math.md` proves them modulo 2. Before
-  it Perseus 6 by Vidit Nanda (MIT) already left out the star of an edge if one
-  point is joined to all others, modulo any prime.
-- Links that are cones change nothing: Boissonnat and Pritam (2020). Why nearly
-  every link is one where the points fill a region of Euclidean space and the
-  edge is much longer than the gaps between them: Bobrowski and Skraba (2024).
-  Triangles counted by the components of a link, and edges skipped by that
-  geometry in dimension 1: Koyama, Memoli, Robins and Turner (2023).
-- A cocycle of dimension 2 kept as rows of bits and solved along a connected
-  link: holos by Tor Kringeland and contributors (MIT or Apache 2.0). Bits for
-  the pairs next to which a column has entries, and the column reduction
-  without its coboundary: also ripser-forest by Ulrich Bauer (MIT).
-- The column reduction: Ripser by Ulrich Bauer (MIT). Finding apparent pairs
-  before the reduction: Ripser 1.2 and giotto-ph, whose source was not used.
+  search for the point a: [PCPH](https://github.com/Avraaaa/PCPH) by Arithro
+  Choudhury (MIT). These two steps follow its source closely, and its
+  `docs/math.md` proves them modulo 2. Before it
+  [Perseus](https://github.com/viditnanda/Perseus) 6 by Vidit Nanda (MIT) already
+  left out the star of an edge if one point is joined to all others, modulo any
+  prime.
+- Links that are cones change nothing: Boissonnat and Pritam, [Edge collapse and
+  persistence of flag complexes](https://doi.org/10.4230/LIPIcs.SoCG.2020.19) (2020).
+  Why nearly every link is one where the points fill a region of Euclidean space and
+  the edge is much longer than the gaps between them: Bobrowski and Skraba,
+  [Universality in random persistent homology and scale-invariant
+  functionals](https://arxiv.org/abs/2406.05553) (2024). Triangles counted by the
+  components of a link, and edges skipped by that geometry in dimension 1: Koyama,
+  Mémoli, Robins and Turner, [Computation of degree-1 persistent homology on larger
+  point-clouds using the reduced Vietoris-Rips
+  filtration](https://arxiv.org/abs/2307.16333) (2023).
+- A cocycle of dimension 2 kept as rows of bits and solved along a connected link:
+  [holos](https://github.com/t0rsion/holos) by Tor Kringeland and contributors (MIT
+  or Apache 2.0). Bits for the pairs next to which a column has entries: also
+  [ripser-forest](https://github.com/Ripser/ripser-forest) by Ulrich Bauer (MIT). The
+  column reduction without its coboundary (the edge sweep): holos had it before for
+  dimension 1; ripser-forest, modulo 2, came out on the day it was written here.
+- The column reduction: [Ripser](https://github.com/Ripser/ripser) by Ulrich Bauer
+  (MIT). Finding apparent pairs before the reduction:
+  [Ripser++](https://github.com/simonzhang00/ripser-plusplus) by Zhang, Xiao and Wang
+  (2020), from which Ripser took it in version 1.2; giotto-ph has it too. The source
+  of giotto-ph was not used.

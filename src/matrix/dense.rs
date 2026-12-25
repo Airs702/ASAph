@@ -175,7 +175,7 @@ impl DenseDistanceMatrix {
     /// Without points that are copies of a later one: as far from every point as
     /// it is, so at distance zero from it. The bars stay the same, one by one and
     /// in order (docs/METHOD.md, "Copies of a point").
-    pub fn without_copies(self) -> Self {
+    pub(crate) fn without_copies(self) -> Self {
         let n = self.size;
         let mut is_copy = vec![false; n];
         // A budget of comparisons. A copy costs n of them, so all copies at
@@ -211,7 +211,7 @@ impl DenseDistanceMatrix {
 
     /// The distance within which one point has all the others. Past it the
     /// complex is a cone over that point, and nothing is born or dies.
-    pub fn enclosing_radius(&self) -> f32 {
+    pub(crate) fn enclosing_radius(&self) -> f32 {
         let mut farthest = vec![0.0f32; self.size];
         let mut rest = &self.distances[..];
         for i in 1..self.size {

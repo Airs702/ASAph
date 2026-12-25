@@ -1,4 +1,5 @@
 ASAph
+Copyright 2026 Aiersi Tuerhong and Sichao He
 
 Derived from canns-lib 0.12.0, Copyright 2025 Sichao He, licensed under the
 Apache License, Version 2.0 (LICENSE). Every source file that comes from there
@@ -19,6 +20,14 @@ programs. Two of its steps follow one of them closely:
 
 benchmarks/why/pcph_variants.py changes a copy of PCPH and quotes the lines that
 it replaces.
+
+The compiled packages contain code of other Rust packages: numpy (rust-numpy),
+Copyright (c) 2017, Toshiki Teramura, BSD-2-Clause: licenses/rust-numpy.txt; and
+pyo3, ndarray, rayon, rustc-hash, what these use, and the standard library of
+Rust, under the Apache License, Version 2.0, or MIT. Three parts of the standard
+library have other terms: its Unicode tables, Copyright (c) 1991-2024 Unicode,
+Inc., Unicode-3.0: licenses/Unicode.txt; memchr, MIT or Unlicense; and
+compiler_builtins, MIT and Apache 2.0 with the LLVM exception.
 
 docs/METHOD.md says which steps, and names the papers and programs that the
 other ideas come from.

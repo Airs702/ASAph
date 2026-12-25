@@ -11,7 +11,8 @@ nanosecond for each triangle, so it cannot look at the triangles one by one.
 This page says what it does instead, what each part of that is worth, and where
 it fails.
 
-In short, with medians over the 60 matrices for dimension 2:
+In short, with medians over 60 matrices for dimension 2, the 57 of the
+[benchmark](../benchmarks/README.md#matrices) and three more:
 
 1. **At 99.5 % of the edges no components join, no loop or cavity opens and no
    loop ends.** The points joined to both ends of the edge show it.
@@ -73,7 +74,7 @@ faster:
 Both axes are logarithmic. On the flat torus the edges grow 263 times from 300
 to 4,800 points, and those with an empty link or one in several pieces 16 times,
 like the points. There are 1.8 of them for each point; on a sphere 1.5 to 1.6,
-in a ball 1.9 to 2.2. In the recording it is 1.7 for each point at 1,200 points
+in a ball 1.9 to 2.2. In the recording it is 1.6 for each point at 1,200 points
 and 2.2 at 4,000, for random distances 8 at 60 points and 19 at 175.
 
 **Why so few?** This is known geometry. Take two points at distance r among
@@ -284,8 +285,10 @@ before their end.
 - `benchmarks/why/prof.c` is the sampling clock, `sample.py` runs a program under
   it.
 - `benchmarks/why/counts.csv` and `times.csv` hold the counts and the times in
-  dimension 2 for each matrix; `condense.py` made them, `links.py` and `growth.py`
-  draw the figures. The factors in the table above compare runs of the same
+  dimension 2 for each matrix, but for three of the 60: two from recordings and one
+  from an artificial network, whose data are not published. The formal timing leaves
+  them out too. `condense.py` made the two files, `links.py` and `growth.py` draw the
+  figures. The factors in the table above compare runs of the same
   round; `times.csv` has medians over all rounds, so they differ a little. The
   shares passed over, the split of the time, the memory and the runs in dimension
   1 are not in these files.

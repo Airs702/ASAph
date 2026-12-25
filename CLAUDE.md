@@ -4,14 +4,14 @@ Persistent cohomology of Vietoris-Rips filtrations, taken out of canns-lib.
 README.md says how to build and test, docs/METHOD.md how it works, docs/adr why
 it is built this way.
 
-- **Results never change** (docs/adr/0001). Bars, cocycles, their order and their bytes stay
-  what the column reduction gives (`ASAPH_ONE_PASS_H1=0`), and that is what
-  canns-lib 0.12.0 gives. tests/test_routes.py checks the first; before a
+- **Results never change** (docs/adr/0001). Bars, cocycles, their order and their
+  bytes stay what the column reduction gives (`ASAPH_ONE_PASS_H1=0`), and that is
+  what canns-lib 0.12.0 gives. tests/test_routes.py checks the first; before a
   change of the engine lands, compare with 0.12.0 on real matrices too.
-- **Building, testing and timing run on the server**, not on the laptop.
-  Use a folder of your own there and leave other processes alone.
-- **Nothing is published or made public** without the owner's word. The remote is
-  a private repository, and it stays private.
+- **Formal timings run on the maintainers' server** (benchmarks/README.md). Build
+  and test wherever you work.
+- **Nothing is released** without the maintainers' word: no tag, no release, no
+  upload to PyPI. What is pushed here is public at once.
 - **Do not take code from giotto-ph**: it is AGPL. When a step follows another
   program, name it in docs/METHOD.md and, if its licence asks for it, in NOTICE.
 - Before a commit: `cargo fmt`, `cargo test`, `pytest`, and

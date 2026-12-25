@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.1.0, not released
+## 1.0.0, 2026-12-25
 
-The persistent cohomology engine of canns-lib 0.12.0 as a project of its own.
+The first release: the persistent cohomology engine of canns-lib 0.12.0 as a
+project of its own.
 Where 0.12.0 is right, bars and cocycles are the same bit for bit.
 
 New since 0.12.0:
@@ -27,6 +28,8 @@ New since 0.12.0:
   0.12.0 went on until it met a simplex of more than 16 points, and failed there.
 - `thresh=-inf` leaves out every edge. 0.12.0 took it for no threshold if many
   pairs were at distance infinity.
+- A square array given as points brings a warning, as in ripser.py: it may be a
+  distance matrix without `distance_matrix=True`.
 - A command line program.
 
 Left out: the lock-free and sharded reductions, the GPU pass, the allocators

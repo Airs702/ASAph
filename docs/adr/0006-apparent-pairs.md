@@ -56,8 +56,9 @@ worth on the inputs that the columns get today (0002) was not measured.
 Both sides must follow the same rule, or a pair is lost; `apparent.rs` holds
 them together. Every pivot that the map does not know is tested.
 
-The method is Ripser's; finding the pairs before the reduction comes from Ripser
-1.2 and giotto-ph, whose source was not used.
+The method is Ripser's. Finding the pairs before the reduction comes from Ripser++
+(Zhang, Xiao and Wang, 2020). Ripser took it from there in version 1.2, and
+giotto-ph has it too; the source of giotto-ph was not used.
 
 ## Where
 

@@ -2,7 +2,8 @@
 
 usage: links.py OUT    writes OUT-light.svg and OUT-dark.svg; needs nothing but Python
 
-The shares are the medians over the 60 matrices for dimension 2 (benchmarks/why/counts.csv)."""
+The shares are the medians over the 60 matrices for dimension 2. The 57 of them that are in
+benchmarks/why/counts.csv give the same numbers."""
 
 import sys
 

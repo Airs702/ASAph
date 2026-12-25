@@ -5,12 +5,34 @@ build-backend = "maturin"
 [project]
 name = "asaph"
 description = "Persistent cohomology of Vietoris-Rips filtrations in one pass over the edges"
-readme = "README.md"
+readme = "docs/PYPI.md"
+authors = [{name = "Aiersi Tuerhong"}, {name = "Sichao He"}]
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "licenses/*"]
-requires-python = ">=3.11,<4.0"
+requires-python = ">=3.11,<3.15"
 dynamic = ["version"]
 dependencies = ["numpy>=1.21", "scipy>=1.7", "scikit-learn>=1.0"]
+keywords = ["persistent homology", "persistent cohomology", "topological data analysis", "Vietoris-Rips", "ripser"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+[project.urls]
+Repository = "https://github.com/Airs702/ASAph"
+Documentation = "https://github.com/Airs702/ASAph#readme"
+Changelog = "https://github.com/Airs702/ASAph/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Airs702/ASAph/issues"
 
 [project.optional-dependencies]
 progress = ["tqdm"]

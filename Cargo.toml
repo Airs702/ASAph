@@ -1,11 +1,14 @@
 [package]
 name = "asaph"
-version = "0.1.0"
+version = "1.0.0"
+authors = ["Aiersi Tuerhong", "Sichao He"]
 edition = "2021"
 rust-version = "1.87"
 description = "Persistent cohomology of Vietoris-Rips filtrations in one pass over the edges"
 license = "Apache-2.0"
+repository = "https://github.com/Airs702/ASAph"
 readme = "README.md"
+# not on crates.io
 publish = false
 
 [lib]

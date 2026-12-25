@@ -9,6 +9,7 @@ pub struct PersistencePair {
 }
 
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RipsResults {
     /// The bars of dimension 0, 1, ...; those of length zero are left out.
     pub births_and_deaths_by_dim: Vec<Vec<PersistencePair>>,

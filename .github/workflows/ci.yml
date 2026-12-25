@@ -1,5 +1,6 @@
-# What every push is checked for: format, lint, the tests from Rust and from
-# Python, and the oldest Rust that Cargo.toml names. It publishes nothing.
+# What every push that changes more than documents is checked for: format, lint, the
+# tests from Rust and from Python, and the oldest Rust that Cargo.toml names. It
+# publishes nothing.
 name: Checks
 
 on:
@@ -72,9 +73,6 @@ jobs:
 
   other-systems:
     name: ${{ matrix.os }}, Python ${{ matrix.python }}
-    # These machines cost more, and are free only for a public repository: while
-    # it is private they check main and what is started by hand.
-    if: ${{ !github.event.repository.private || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
