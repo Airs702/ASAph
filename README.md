@@ -29,7 +29,7 @@ The name is provisional, and nothing has been published. 中文说明：[说明.
 | Points | dimension 1 alone: up to 600,160, if memory and time allow; with dimension 2 up to 30,495, with dimension 3 up to 5,337, then fewer | 3 to 32,768, with dimension 2 up to 30,495 |
 | Equal lengths | any number | few in dimension 2, more in dimension 1 |
 | Threshold | any length; missing or infinite distances are never joined | yes |
-| Threads | as many as wanted to look for the columns, one to reduce them | one |
+| Threads | as many as wanted to read and sort a large matrix and to look for the columns, one to reduce them | one, after the reading and sorting |
 | Use from | Python, with the arguments of ripser.py; Rust; the command line | all three |
 
 What the last column does not cover goes through the column reduction. The result
@@ -114,9 +114,10 @@ was compared with the one before it, byte for byte, on 13,780 random inputs with
 the switches below in 13 settings, and in 2,000 calls on the 500 matrices of the
 timing: no difference.
 
-Since the timing the engine has changed in two places, for data in which many
-edges have the same length or many points lie in one spot. The changes were
-compared byte for byte too, without a difference:
+Since the timing the engine has changed in three places: twice for data in which
+many edges have the same length or many points lie in one spot, and once in what
+comes before the pass over the edges. The changes were compared byte for byte
+too, without a difference:
 
 - The edge sweep no longer walks all edges of one length for every column, and it
   passes over edges that no term of the column touches. Compared with the build
@@ -127,9 +128,19 @@ compared byte for byte too, without a difference:
   bars were compared with canns-lib 0.12.0, and with those of a call with
   cocycles, on 19,217 random inputs, 8,731 of them with points left out.
   [docs/METHOD.md](docs/METHOD.md) has the proof.
+- Reading, cleaning and sorting the lengths takes fewer walks over the memory,
+  and large matrices share it among threads if more than one is asked for.
+  Compared with the build before it: the program on 436 matrices of the timing
+  in dimension 1 and 60 in dimension 2, in 33 settings on matrices of 3,000
+  to 12,000 points and in 682 on small, strange and broken files and pipes; calls
+  from Python on 13,135 random inputs and on the matrices of the timing, with
+  cocycles; on 1 to 16 threads.
 
-The normal way takes as long as before: 1.00 times, in the median over the 500
-matrices (informal, the two builds in turns). `cargo test` and `pytest` pass.
+The first two changes left the time of ordinary matrices as it was, 1.00 times
+in the median over the 500. The third takes 7 to 11 % off in dimension 1 and 4 to
+6 % in dimension 2 on one thread, and with eight threads a third or more in
+dimension 1 at 12,000 points (medians of two trials, informal, the builds in
+turns, other programs running). `cargo test` and `pytest` pass.
 
 Not checked: the engine has not been run on an Apple processor. The path that it
 takes there was tried on the timing machine, on 47,397 random inputs and in 126
@@ -193,6 +204,16 @@ cargo clippy --all-targets --features python -- -D warnings
 `tests/test_routes.py` runs every way through the engine and compares bytes. A
 change that alters a bar or a cocycle, or their order, is a bug.
 
+Every push that changes more than documents runs all of this on GitHub
+(`.github/workflows/ci.yml`): on Linux with the oldest and the newest Python and
+with the oldest Rust, and for `main` on macOS (Apple processor) and Windows too.
+
+A release is made by `.github/workflows/release.yml`. Set the version in
+`Cargo.toml` and `CHANGELOG.md` and push the tag `v` with that version: wheels for
+Linux, macOS and Windows are built and tested and put into the draft of a release,
+which a person publishes. They go to PyPI only if the variable `PUBLISH_TO_PYPI`
+of the repository is `yes`.
+
 ## Switches
 
 Environment variables for tests and measurements, read at every call. None of
@@ -219,18 +240,17 @@ For the column reduction: `ASAPH_SWEEP_AT` (16), `ASAPH_BUCKET_QUEUE`
 `ASAPH_BLOCK_SCAN` (1, read once per process).
 
 The pass over the edges is one thread. By columns, as many threads as
-`RAYON_NUM_THREADS` allows look for the columns, and one reduces them.
-From 2^22 lengths on, reading the lengths, sorting the edges, cleaning the
-lengths and the look at the groups of equal length use as many threads as
-`RAYON_NUM_THREADS` asks for above one, and one thread when it does not ask
-for more; the program reads its file on eight threads at most. What comes out
-is the same either way.
+`RAYON_NUM_THREADS` allows look for the columns, and one reduces them. What comes
+before the pass is shared among threads if `RAYON_NUM_THREADS` asks for more than
+one and the matrix has 2,897 points or more: the edges are counted and sorted by
+all of them, and the program reads its file with up to eight. A matrix from Python
+is copied by one thread. The result is the same either way.
 
 On Linux with glibc 2.35 or newer, `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, set
 before the program or Python starts, puts large arrays on large pages. In one
-informal look that took 4 to 16 % off the time, most on large inputs. The pass
-also asks for large pages itself behind its rows of bits and its list of edges,
-where the system has them; nothing changes but which pages back them.
+informal look that took 4 to 16 % off the time, most on large inputs. For its
+lengths, its edges and its rows of bits the engine asks for large pages itself,
+where the system gives them to those who ask.
 
 ## Limits
 
@@ -275,6 +295,7 @@ where the system has them; nothing changes but which pages back them.
 | `docs/METHOD.md`, `docs/WHY_FAST.md` | how it works; what makes it fast, measured |
 | `docs/adr` | why it is built this way: one record for each decision |
 | `benchmarks` | timings and the scripts that made them |
+| `.github/workflows` | the checks of every push, and the wheels for a release |
 
 ## Licence
 
