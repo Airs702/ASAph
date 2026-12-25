@@ -27,6 +27,7 @@ needs a reason names the record, `docs/adr/0004`.
 | [0018](0018-the-file-is-read-on-several-threads.md) | The file of lengths is read on several threads |
 | [0019](0019-the-lengths-are-cleaned-on-several-threads.md) | The lengths are cleaned on several threads |
 | [0020](0020-the-scatter-writes-lines-of-edges.md) | The scatter writes lines of edges without reading them first |
+| [0021](0021-a-byte-a-point-for-the-labels.md) | A byte a point says whether it has a label |
 
 ## How to read the numbers
 

@@ -439,6 +439,11 @@ pub(super) struct Rows {
     pub(super) labelled: Vec<u64>,
     /// Nonzero words of `labelled`.
     pub(super) marks: Vec<u64>,
+    /// Pairs of the point that have a label.
+    counted: Vec<u32>,
+    /// Whether that is more than none: a byte a point, read for every edge
+    /// (docs/adr/0021).
+    pub(super) flag: Vec<u8>,
     /// label(a, b) = -label(b, a); an edge u > v has its coefficient at (v, u).
     /// Empty where the labels are in `few`.
     label: Vec<Code>,
@@ -457,6 +462,8 @@ impl Rows {
             near: vec![0; n * words],
             labelled: vec![0; n * words],
             marks: vec![0; n * top],
+            counted: vec![0; n],
+            flag: vec![0; n],
             label: vec![0; if table { n * words * 64 } else { 0 }],
             few: Pairs::new(),
         };
@@ -491,9 +498,7 @@ impl Rows {
 
     #[inline(always)]
     pub(super) fn plain(&self, a: usize) -> bool {
-        self.marks[a * self.top..][..self.top]
-            .iter()
-            .all(|&m| m == 0)
+        self.flag[a] == 0
     }
 
     /// Largest point joined to both.
@@ -518,7 +523,12 @@ impl Rows {
                 let i = self.at(a, b);
                 self.label[i] = c;
             }
-            self.labelled[a * self.words + (b >> 6)] |= 1 << (b & 63);
+            let (w, bit) = (a * self.words + (b >> 6), 1 << (b & 63));
+            if self.labelled[w] & bit == 0 {
+                self.counted[a] += 1;
+                self.flag[a] = 1;
+            }
+            self.labelled[w] |= bit;
             self.marks[a * self.top + (b >> 12)] |= 1 << (b >> 6 & 63);
         }
     }
@@ -549,8 +559,14 @@ impl Rows {
     }
 
     fn unmark(&mut self, a: usize, b: usize) {
-        let w = a * self.words + (b >> 6);
-        self.labelled[w] &= !(1 << (b & 63));
+        let (w, bit) = (a * self.words + (b >> 6), 1 << (b & 63));
+        if self.labelled[w] & bit != 0 {
+            self.counted[a] -= 1;
+            if self.counted[a] == 0 {
+                self.flag[a] = 0;
+            }
+        }
+        self.labelled[w] &= !bit;
         if self.labelled[w] == 0 {
             self.marks[a * self.top + (b >> 12)] &= !(1 << (b >> 6 & 63));
         }
