@@ -60,26 +60,40 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Request>, Stri
 }
 
 fn read(name: &str) -> Result<Vec<f32>, String> {
-    // in pieces, so that the matrix is not held twice
-    const PIECE: u64 = 1 << 20;
+    // The file is the lengths, one little-endian float32 after the other, so
+    // it is read into its place: a copy of a large matrix on the way costs
+    // more than it saves.
     let failed = |e: std::io::Error| format!("{name}: {e}");
     let mut file = File::open(name).map_err(failed)?;
-    let bytes = file.metadata().map_err(failed)?.len();
-    let mut lengths = Vec::with_capacity((bytes / 4) as usize);
-    let mut piece = Vec::with_capacity(PIECE as usize);
-    loop {
-        piece.clear();
-        let mut part = Read::by_ref(&mut file).take(PIECE);
-        part.read_to_end(&mut piece).map_err(failed)?;
-        if piece.is_empty() {
-            return Ok(lengths);
-        }
-        if piece.len() % 4 != 0 {
+    let metadata = file.metadata().map_err(failed)?;
+    if !metadata.is_file() {
+        // a pipe or a device, of which the length is not known
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).map_err(failed)?;
+        if bytes.len() % 4 != 0 {
             return Err(format!("{name} is not a whole number of float32"));
         }
-        let words = piece.chunks_exact(4);
-        lengths.extend(words.map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+        let words = bytes.chunks_exact(4);
+        return Ok(words
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect());
     }
+    let bytes = metadata.len();
+    if bytes % 4 != 0 {
+        return Err(format!("{name} is not a whole number of float32"));
+    }
+    let count = (bytes / 4) as usize;
+    let mut lengths = vec![0.0f32; count];
+    // SAFETY: the slice covers the memory of `lengths`, which is `count`
+    // float32 long and is not touched while the file is read into it.
+    let block =
+        unsafe { std::slice::from_raw_parts_mut(lengths.as_mut_ptr().cast::<u8>(), count * 4) };
+    file.read_exact(block).map_err(failed)?;
+    #[cfg(target_endian = "big")]
+    for d in &mut lengths {
+        *d = f32::from_bits(d.to_bits().swap_bytes());
+    }
+    Ok(lengths)
 }
 
 fn print(results: &RipsResults) -> std::io::Result<()> {

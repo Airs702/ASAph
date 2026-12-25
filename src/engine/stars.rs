@@ -268,11 +268,8 @@ unsafe fn look<L: Lane>(
             return Link::Marked;
         }
     }
-    // The first point of a row of bits, from word `from` on. `left` only ever
-    // loses bits here, so its first point never moves back: the word to start
-    // from is kept from one step to the next.
-    let first_from = |r: &[u64], from: usize| {
-        let mut j = from;
+    let first = |r: &[u64]| {
+        let mut j = 0;
         while r[j] == 0 {
             j += 1;
         }
@@ -280,7 +277,7 @@ unsafe fn look<L: Lane>(
     };
     // a point is in its own row, so it leaves `left` with its neighbours
     let (have, left) = (&mut s.have[..words], &mut s.left[..words]);
-    let r = row(first_from(l, 0));
+    let r = row(first(l));
     let mut out = L::zero();
     lanes!(L, words, j, {
         let (x, r) = (L::at(l, j), L::at(r, j));
@@ -289,14 +286,11 @@ unsafe fn look<L: Lane>(
         rest.put(left, j);
         out = out.or(rest);
     });
-    let mut from = 0;
     for _ in 0..24 {
         if out.is_zero() {
             return Link::Quiet;
         }
-        let x = first_from(left, from);
-        from = x >> 6;
-        let r = row(x);
+        let r = row(first(left));
         if !some_lane!(L, words, j, !L::at(r, j).and(L::at(have, j)).is_zero()) {
             return Link::Bare;
         }

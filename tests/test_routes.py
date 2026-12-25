@@ -90,6 +90,26 @@ def test_routes_agree(route, prime, monkeypatch, capfd):
     assert heard or (prime == 251 and (sign == "STARSTATS" or BOTH_WAYS in sign))
 
 
+def test_reading_and_sorting_on_threads_change_nothing(monkeypatch):
+    """The lengths may be read and the edges sorted on several threads: the
+    bars and the cocycles are what one thread gives."""
+    rng = np.random.default_rng(23)
+    for kind, make in KINDS.items():
+        # below the size where the threads are used, and for one kind above it:
+        # 3000 points have 4.5 million lengths
+        sizes = (30, 3000) if kind == "circle" else (30, 400) if kind in ("sphere", "torus") else (30,)
+        for n in sizes:
+            d = make(n, rng)
+            # the large one in dimension 1, so that it stays quick
+            how = dict(maxdim=1 if n > 1000 else 2, coeff=47, distance_matrix=True,
+                       do_cocycles=True)
+            want = everything(ripser(d, **how))
+            for threads in ("2", "4"):
+                with monkeypatch.context() as m:
+                    m.setenv("RAYON_NUM_THREADS", threads)
+                    assert everything(ripser(d, **how)) == want, (kind, n, threads)
+
+
 def test_few_lengths_are_not_walked_for_every_column(monkeypatch, capfd):
     """Every edge shares its length with thousands here. A column of a few terms
     has to do without them."""

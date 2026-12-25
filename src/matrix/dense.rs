@@ -43,15 +43,32 @@ fn not_a_number(index: usize) -> String {
 impl DenseDistanceMatrix {
     /// From the lower triangle row by row, the way it is kept.
     pub fn from_lower_triangle(mut distances: Vec<f32>) -> Result<Self, String> {
-        if let Some(i) = distances.iter().position(|d| d.is_nan()) {
-            return Err(not_a_number(i));
-        }
-        let size = points_of(distances.len())?;
-        let mut shortest = 0.0f32;
+        // One walk for the three things to know about the lengths: whether one
+        // is NaN, -0.0 turned into 0.0, and whether one is negative. A NaN
+        // stays a NaN, so where it is matters only when there is one, and then
+        // nothing else does. Without a negative length the shortest is the zero
+        // the smallest starts as, so the smallest itself is looked for only
+        // when there is one: a smallest taken in the walk is not a thing the
+        // compiler can do in wide registers, NaN being no smaller than anything.
+        let (mut nan, mut negative) = (false, false);
         for d in &mut distances {
             *d += 0.0; // -0.0 becomes 0.0
-            shortest = shortest.min(*d);
+            nan |= d.is_nan();
+            negative |= *d < 0.0;
         }
+        if nan {
+            let first = distances
+                .iter()
+                .position(|d| d.is_nan())
+                .unwrap_or_default();
+            return Err(not_a_number(first));
+        }
+        let size = points_of(distances.len())?;
+        let shortest = if negative {
+            distances.iter().copied().fold(0.0f32, f32::min)
+        } else {
+            0.0
+        };
         Self::checked(distances, size, shortest)
     }
 

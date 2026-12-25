@@ -32,6 +32,13 @@ pub(crate) fn stats() -> bool {
     std::env::var_os("ASAPH_STATS").is_some()
 }
 
+/// How many threads reading the lengths and sorting the edges may use: what
+/// `RAYON_NUM_THREADS` asks for above one, and one when it does not ask for
+/// more. The pass over the edges itself stays on one thread.
+pub(crate) fn prep_threads() -> usize {
+    number("RAYON_NUM_THREADS").filter(|&n| n > 1).unwrap_or(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse;

@@ -441,7 +441,7 @@ impl Rows {
     /// pair has a place for its label, so that whole rows can be compared.
     pub(super) fn new(n: usize, words: usize, table: bool) -> Self {
         let top = words.div_ceil(64);
-        Self {
+        let mut rows = Self {
             words,
             top,
             near: vec![0; n * words],
@@ -449,7 +449,13 @@ impl Rows {
             marks: vec![0; n * top],
             label: vec![0; if table { n * words * 64 } else { 0 }],
             few: Pairs::new(),
-        }
+        };
+        // the walks over the rows leave the TLB on every step without this
+        crate::utils::huge_pages(&mut rows.near);
+        crate::utils::huge_pages(&mut rows.labelled);
+        crate::utils::huge_pages(&mut rows.marks);
+        crate::utils::huge_pages(&mut rows.label);
+        rows
     }
 
     #[inline(always)]

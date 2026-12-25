@@ -59,10 +59,18 @@ fn checked_options(o: &Options) -> Result<CoefficientT, String> {
 
 /// The largest finite length (minus infinity if there is none), whether one is
 /// not finite, how many are up to the threshold, and how many are zero.
-fn scan_lengths(lengths: &[f32], threshold: f32) -> (f32, bool, usize, usize) {
-    let (mut max_finite, mut has_non_finite) = (f32::NEG_INFINITY, false);
-    let (mut count, mut zeros) = (0, 0);
-    for block in lengths.chunks(4096) {
+fn scan_lengths(lengths: &[f32], threshold: f32, threads: usize) -> (f32, bool, usize, usize) {
+    let threads = if lengths.len() < crate::utils::PARALLEL_FROM {
+        1
+    } else {
+        threads
+    };
+    scan_lengths_on(lengths, threshold, threads)
+}
+
+/// `scan_lengths` with the number of threads given.
+fn scan_lengths_on(lengths: &[f32], threshold: f32, threads: usize) -> (f32, bool, usize, usize) {
+    let block = |block: &[f32]| {
         // Whole numbers of 32 bits only, so that it goes in wide registers: the
         // bits of a float, but for the sign, are ordered as its size is.
         let (mut here, mut finite, mut zero) = (0u32, 0u32, 0u32);
@@ -77,17 +85,24 @@ fn scan_lengths(lengths: &[f32], threshold: f32) -> (f32, bool, usize, usize) {
             above = above.max(if is_finite { size | negative } else { -1 });
             below = below.min(if is_finite { size } else { i32::MAX });
         }
-        count += here as usize;
-        zeros += zero as usize;
-        has_non_finite |= finite < block.len() as u32;
-        if above >= 0 {
-            max_finite = max_finite.max(f32::from_bits(above as u32));
-        } else if finite > 0 {
-            // all of them negative: the smallest size is the largest length
-            max_finite = max_finite.max(-f32::from_bits(below as u32));
-        }
+        (above, below, finite as usize, here as usize, zero as usize)
+    };
+    let (above, below, finite, count, zeros) = crate::utils::over_blocks(
+        lengths,
+        4096,
+        threads,
+        (-1i32, i32::MAX, 0usize, 0usize, 0usize),
+        block,
+        |a, b| (a.0.max(b.0), a.1.min(b.1), a.2 + b.2, a.3 + b.3, a.4 + b.4),
+    );
+    let mut max_finite = f32::NEG_INFINITY;
+    if above >= 0 {
+        max_finite = f32::from_bits(above as u32);
+    } else if finite > 0 {
+        // all of them negative: the smallest size is the largest length
+        max_finite = -f32::from_bits(below as u32);
     }
-    (max_finite, has_non_finite, count, zeros)
+    (max_finite, finite < lengths.len(), count, zeros)
 }
 
 /// Lists of neighbours pay for themselves only where pairs are really missing
@@ -105,7 +120,8 @@ pub fn rips_dense(dist: DenseDistanceMatrix, options: Options) -> Result<RipsRes
         f32::MAX | f32::INFINITY => dist.enclosing_radius(),
         finite => finite + 0.0, // -0.0 is 0.0
     };
-    let (max_finite, has_non_finite, num_edges, zeros) = scan_lengths(dist.distances(), threshold);
+    let (max_finite, has_non_finite, num_edges, zeros) =
+        scan_lengths(dist.distances(), threshold, crate::switches::prep_threads());
     // Points that lie on one another are taken once. One zero per point is
     // usual in a fuzzy neighbour graph, without any copies. A cocycle names the
     // copies too, so they stay where cocycles are asked for, and below zero they
@@ -520,7 +536,13 @@ mod sparse_representation_tests {
                         lengths.iter().filter(|&&d| d <= threshold).count(),
                         lengths.iter().filter(|&&d| d == 0.0).count(),
                     );
-                    assert_eq!(super::scan_lengths(&lengths, threshold), plain);
+                    for threads in [1, 3] {
+                        assert_eq!(
+                            super::scan_lengths_on(&lengths, threshold, threads),
+                            plain,
+                            "n {n} kind {kind} {threshold} threads {threads}"
+                        );
+                    }
                 }
             }
         }

@@ -9,6 +9,36 @@ pub struct ShortEdge {
     v: u16,
 }
 
+/// What turns a length into the number of its piece.
+#[derive(Clone, Copy)]
+struct PieceSpec {
+    threshold: ValueT,
+    low: i32,
+    shift: u32,
+    pieces: u32,
+}
+
+/// The block the threads scatter the edges into. The places a thread writes
+/// are its own, and the block outlives every thread that holds this.
+#[derive(Clone, Copy)]
+struct ScatterPtr(*mut ShortEdge);
+
+// SAFETY: the pointer is only used to write to places that belong to one
+// thread alone, inside a block that is alive for as long as it is held.
+unsafe impl Send for ScatterPtr {}
+unsafe impl Sync for ScatterPtr {}
+
+impl ScatterPtr {
+    /// Writes an edge at `at`.
+    ///
+    /// # Safety
+    /// `at` lies inside the block, and no other thread writes it meanwhile.
+    #[inline(always)]
+    unsafe fn write(&self, at: u32, edge: ShortEdge) {
+        self.0.add(at as usize).write(edge)
+    }
+}
+
 impl ShortEdge {
     pub const MAX_POINTS: IndexT = 1 << 16;
 
@@ -60,9 +90,9 @@ impl ShortEdge {
 
     /// How many lengths are up to the threshold, and the least and the largest
     /// rank among them.
-    fn kept(lengths: &[ValueT], threshold: ValueT) -> (usize, i32, i32) {
-        let (mut count, mut low, mut high) = (0, i32::MAX, i32::MIN);
-        for block in lengths.chunks(4096) {
+    fn kept(lengths: &[ValueT], threshold: ValueT, threads: usize) -> (usize, i32, i32) {
+        let block = |block: &[ValueT]| {
+            let (mut count, mut low, mut high) = (0usize, i32::MAX, i32::MIN);
             // 32 bits for everything, so that it goes in wide registers
             let mut here = 0u32;
             for &d in block {
@@ -73,8 +103,145 @@ impl ShortEdge {
                 high = high.max(if keep { k } else { i32::MIN });
             }
             count += here as usize;
+            (count, low, high)
+        };
+        crate::utils::over_blocks(
+            lengths,
+            4096,
+            threads,
+            (0, i32::MAX, i32::MIN),
+            block,
+            |a, b| (a.0 + b.0, a.1.min(b.1), a.2.max(b.2)),
+        )
+    }
+
+    /// The pieces of a block of lengths; one that is too long gets the number
+    /// `pieces`. In a loop of its own, for the wide registers again.
+    #[inline(always)]
+    fn number(to: &mut [u32], block: &[ValueT], spec: PieceSpec) {
+        for (to, &d) in to.iter_mut().zip(block) {
+            let piece = Self::rank(d).wrapping_sub(spec.low) as u32 >> spec.shift;
+            *to = if d <= spec.threshold {
+                piece
+            } else {
+                spec.pieces
+            };
         }
-        (count, low, high)
+    }
+
+    /// How many edges of every piece the lengths `from..to` hold; the lengths
+    /// that are left out are counted in the last place.
+    fn count_pieces(
+        lengths: &[ValueT],
+        from: usize,
+        to: usize,
+        longest_row: usize,
+        spec: PieceSpec,
+    ) -> Vec<u32> {
+        let mut here = vec![0u32; spec.pieces as usize + 1];
+        let mut numbers = vec![0u32; longest_row.max(1024)];
+        for block in lengths[from..to].chunks(1024) {
+            let numbers = &mut numbers[..block.len()];
+            Self::number(numbers, block, spec);
+            for &k in &*numbers {
+                here[k as usize] += 1;
+            }
+        }
+        here
+    }
+
+    /// The edges of the rows `lowest..=highest`, the longest row first, into
+    /// the places `own` names. Row `u` is the `u` lengths from
+    /// `first + u * (u - 1) / 2` on.
+    ///
+    /// # Safety
+    /// Every place `own` names lies inside the block of `edges`, and no other
+    /// thread writes it while this runs.
+    unsafe fn scatter_rows(
+        lengths: &[ValueT],
+        first: usize,
+        lowest: usize,
+        highest: usize,
+        own: &mut [u32],
+        edges: ScatterPtr,
+        spec: PieceSpec,
+    ) {
+        let mut numbers = vec![0u32; highest.max(1024)];
+        for u in (lowest..=highest).rev() {
+            let at = first + u * (u - 1) / 2;
+            let row = &lengths[at..at + u];
+            let numbers = &mut numbers[..u];
+            Self::number(numbers, row, spec);
+            for v in (0..u).rev() {
+                let place = &mut own[numbers[v] as usize];
+                edges.write(*place, Self::new(row[v], u, v));
+                *place += (numbers[v] != spec.pieces) as u32;
+            }
+        }
+    }
+
+    /// The bits of a length that its piece leaves out, `width` at a time.
+    #[inline(always)]
+    fn digit(e: &Self, low: i32, width: u32, i: u32) -> usize {
+        (Self::rank(e.diameter).wrapping_sub(low) as u32 >> (i * width)) as usize
+            & ((1 << width) - 1)
+    }
+
+    /// One piece, sorted by the bits of its lengths that the pieces leave out,
+    /// up to 11 at a time. `other` and `counts` are scratch.
+    fn sort_piece(
+        piece: &mut [Self],
+        other: &mut [Self],
+        counts: &mut [u32],
+        low: i32,
+        width: u32,
+        digits: u32,
+    ) {
+        if piece.len() < 64 {
+            Self::sort(piece);
+            return;
+        }
+        counts.fill(0);
+        for e in &*piece {
+            for i in 0..digits {
+                counts[(i as usize) << width | Self::digit(e, low, width, i)] += 1;
+            }
+        }
+        let other = &mut other[..piece.len()];
+        let (mut a, mut b) = (&mut *piece, &mut *other);
+        for i in 0..digits {
+            let counts = &mut counts[(i as usize) << width..][..1 << width];
+            let mut sum = 0;
+            for k in counts.iter_mut() {
+                sum += std::mem::replace(k, sum);
+            }
+            for e in &*a {
+                let at = &mut counts[Self::digit(e, low, width, i)];
+                b[*at as usize] = *e;
+                *at += 1;
+            }
+            std::mem::swap(&mut a, &mut b);
+        }
+        if digits % 2 == 1 {
+            b.copy_from_slice(a);
+        }
+    }
+
+    /// A block of `count` edges that are all zero, without writing them: the
+    /// pages are asked for huge before the scatter writes every one of them.
+    fn zeroed(count: usize) -> Vec<Self> {
+        let layout = std::alloc::Layout::array::<Self>(count).expect("the edges fit in memory");
+        // SAFETY: the layout is not empty; a zeroed edge is a valid edge, and
+        // the block goes to a `Vec` that frees it with the same layout.
+        unsafe {
+            let block = std::alloc::alloc_zeroed(layout).cast::<Self>();
+            if block.is_null() {
+                std::alloc::handle_alloc_error(layout);
+            }
+            let mut edges = Vec::from_raw_parts(block, count, count);
+            crate::utils::huge_pages(&mut edges);
+            edges
+        }
     }
 
     /// The edges up to the threshold, sorted, from the lengths of (1, 0),
@@ -82,108 +249,177 @@ impl ShortEdge {
     /// length, longest index first, and every piece is sorted by the other bits,
     /// up to 11 at a time. No step changes the order of equal lengths.
     pub fn sorted_from(lengths: &[ValueT], threshold: ValueT) -> Vec<Self> {
-        let (count, low, high) = Self::kept(lengths, threshold);
+        let threads = crate::switches::prep_threads();
+        Self::sorted_from_on(
+            lengths,
+            threshold,
+            if lengths.len() < crate::utils::PARALLEL_FROM {
+                1
+            } else {
+                threads
+            },
+        )
+    }
+
+    /// `sorted_from` with the number of threads that read the lengths, scatter
+    /// the edges and sort the pieces. What comes out is the same for any number
+    /// of them.
+    pub(crate) fn sorted_from_on(
+        lengths: &[ValueT],
+        threshold: ValueT,
+        threads: usize,
+    ) -> Vec<Self> {
+        let (count, low, high) = Self::kept(lengths, threshold, threads);
         if count == 0 {
             return Vec::new();
         }
-        let offset = |d: ValueT| Self::rank(d).wrapping_sub(low) as u32;
         let span = high.wrapping_sub(low) as u32;
         // some thousand edges to a piece
         let leading = (count >> 10).clamp(2, 1 << 11).ilog2();
         let shift = (32 - span.leading_zeros()).saturating_sub(leading);
         let pieces = (span >> shift) as usize + 1;
-        // The pieces of a block of lengths; one that is too long gets the number
-        // `pieces`. In a loop of its own, for the wide registers again.
-        let number = |to: &mut [u32], block: &[ValueT]| {
-            for (to, &d) in to.iter_mut().zip(block) {
-                let piece = offset(d) >> shift;
-                *to = if d <= threshold { piece } else { pieces as u32 };
-            }
+        let spec = PieceSpec {
+            threshold,
+            low,
+            shift,
+            pieces: pieces as u32,
         };
         let points = (1..)
             .find(|n| n * (n + 1) / 2 >= lengths.len())
             .unwrap_or(0)
             + 1;
-        let mut numbers = vec![0u32; points.max(1024)];
-
-        // where the next edge of a piece goes
-        let mut next = vec![0u32; pieces + 1];
-        for block in lengths.chunks(1024) {
-            let numbers = &mut numbers[..block.len()];
-            number(numbers, block);
-            for &k in &*numbers {
-                next[k as usize] += 1;
-            }
-        }
-        let mut sum = 0;
-        for k in &mut next {
-            sum += std::mem::replace(k, sum);
-        }
-        // the one place more is written by every length that is left out
-        let nothing = Self::new(0.0, 1, 0);
-        let mut edges = vec![nothing; count + 1];
-        let mut rest = lengths;
+        // The rows from `points - 1` down to 1, in ranges of about the same
+        // size, the longest rows first: the order the edges of a piece are
+        // written in. Row `u` is the `u` lengths from `first + u * (u - 1) / 2`
+        // on, `first` being the place of the first row.
+        let total = points * (points - 1) / 2;
+        let first = lengths.len() - total;
+        let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(threads.max(1));
+        let per = total.div_ceil(threads.max(1));
+        let mut highest = points - 1;
+        let mut in_range = 0;
         for u in (1..points).rev() {
-            let (below, row) = rest.split_at(rest.len() - u);
-            let numbers = &mut numbers[..u];
-            number(numbers, row);
-            for v in (0..u).rev() {
-                let at = &mut next[numbers[v] as usize];
-                edges[*at as usize] = Self::new(row[v], u, v);
-                *at += (numbers[v] != pieces as u32) as u32;
+            in_range += u;
+            if in_range >= per || u == 1 {
+                ranges.push((u, highest));
+                highest = u - 1;
+                in_range = 0;
             }
-            rest = below;
         }
-        edges.pop();
+        // How many edges of every piece a range holds; the lengths that are
+        // left out are counted in the last place.
+        let counts: Vec<Vec<u32>> = Self::over_ranges(threads, &ranges, |_, (lowest, highest)| {
+            Self::count_pieces(
+                lengths,
+                first + lowest * (lowest - 1) / 2,
+                first + highest * (highest - 1) / 2 + highest,
+                highest,
+                spec,
+            )
+        });
+        // Where the edges of a range go: the pieces in turn, the ranges in turn
+        // within a piece, and one place more for every length that is left out.
+        let nothing = Self::new(0.0, 1, 0);
+        let mut edges = Self::zeroed(count + ranges.len());
+        let mut starts: Vec<usize> = Vec::with_capacity(pieces + 1);
+        let mut sum = 0;
+        for k in 0..pieces {
+            starts.push(sum);
+            sum += counts.iter().map(|here| here[k] as usize).sum::<usize>();
+        }
+        starts.push(sum);
+        let mut offsets: Vec<Vec<u32>> = Vec::with_capacity(ranges.len());
+        let mut running = starts[..pieces].to_vec();
+        for (index, here) in counts.iter().enumerate() {
+            let mut own: Vec<u32> = running.iter().map(|&at| at as u32).collect();
+            own.push((count + index) as u32);
+            offsets.push(own);
+            for (at, &n) in running.iter_mut().zip(&here[..pieces]) {
+                *at += n as usize;
+            }
+        }
+        // Every range writes its edges, the longest row first. The places of
+        // two ranges never meet: within a piece they follow one another.
+        let edges_at = ScatterPtr(edges.as_mut_ptr());
+        Self::over_ranges(threads, &ranges, |index, (lowest, highest)| {
+            let mut own = offsets[index].clone();
+            // SAFETY: the places of `own` belong to this range alone, and every
+            // one of them lies inside the block of `edges`.
+            unsafe { Self::scatter_rows(lengths, first, lowest, highest, &mut own, edges_at, spec) }
+        });
+        edges.truncate(count);
         if shift == 0 {
             return edges;
         }
 
-        // every entry of `next` has moved to the end of its piece
-        let ends = &next[..pieces];
+        // Every piece, from its start to the start of the next one.
         let largest = (0..pieces)
-            .map(|k| ends[k] - if k > 0 { ends[k - 1] } else { 0 })
-            .max();
-        let mut other = vec![nothing; largest.unwrap_or(0) as usize];
+            .map(|k| starts[k + 1] - starts[k])
+            .max()
+            .unwrap_or(0);
         let digits = shift.div_ceil(11);
         let width = shift.div_ceil(digits);
-        let digit =
-            |e: &Self, i: u32| (offset(e.diameter) >> (i * width)) as usize & ((1 << width) - 1);
-        let mut counts = vec![0u32; (digits as usize) << width];
-        let mut from = 0;
-        for &to in ends {
-            let piece = &mut edges[from as usize..to as usize];
-            from = to;
-            if piece.len() < 64 {
-                Self::sort(piece);
-                continue;
+        {
+            let mut parts: Vec<&mut [Self]> = Vec::with_capacity(pieces);
+            let mut rest = &mut edges[..];
+            for k in 0..pieces {
+                let (piece, tail) = rest.split_at_mut(starts[k + 1] - starts[k]);
+                parts.push(piece);
+                rest = tail;
             }
-            counts.fill(0);
-            for e in &*piece {
-                for i in 0..digits {
-                    counts[(i as usize) << width | digit(e, i)] += 1;
+            let scratch = || {
+                (
+                    vec![nothing; largest],
+                    vec![0u32; (digits as usize) << width],
+                )
+            };
+            #[cfg(feature = "parallel")]
+            let sorted = if threads > 1 {
+                use rayon::prelude::*;
+                parts
+                    .par_iter_mut()
+                    .for_each_init(scratch, |(other, counts), piece| {
+                        Self::sort_piece(piece, &mut other[..], &mut counts[..], low, width, digits)
+                    });
+                true
+            } else {
+                false
+            };
+            #[cfg(not(feature = "parallel"))]
+            let sorted = false;
+            if !sorted {
+                let (mut other, mut counts) = scratch();
+                for piece in parts {
+                    Self::sort_piece(piece, &mut other[..], &mut counts[..], low, width, digits);
                 }
-            }
-            let other = &mut other[..piece.len()];
-            let (mut a, mut b) = (&mut *piece, &mut *other);
-            for i in 0..digits {
-                let counts = &mut counts[(i as usize) << width..][..1 << width];
-                let mut sum = 0;
-                for k in counts.iter_mut() {
-                    sum += std::mem::replace(k, sum);
-                }
-                for e in &*a {
-                    let at = &mut counts[digit(e, i)];
-                    b[*at as usize] = *e;
-                    *at += 1;
-                }
-                std::mem::swap(&mut a, &mut b);
-            }
-            if digits % 2 == 1 {
-                b.copy_from_slice(a);
             }
         }
         edges
+    }
+
+    /// What `work` gives for every range, on `threads` threads of a pool of its
+    /// own when there are more than one, on the calling thread otherwise.
+    fn over_ranges<T: Send>(
+        threads: usize,
+        ranges: &[(usize, usize)],
+        work: impl Fn(usize, (usize, usize)) -> T + Send + Sync,
+    ) -> Vec<T> {
+        #[cfg(feature = "parallel")]
+        if threads > 1 {
+            use rayon::prelude::*;
+            return ranges
+                .par_iter()
+                .enumerate()
+                .map(|(index, &range)| work(index, range))
+                .collect();
+        }
+        #[cfg(not(feature = "parallel"))]
+        let _ = threads;
+        ranges
+            .iter()
+            .enumerate()
+            .map(|(index, &range)| work(index, range))
+            .collect()
     }
 }
 
@@ -224,9 +460,15 @@ mod tests {
                         }
                     }
                     ShortEdge::sort(&mut plain);
-                    let quick = ShortEdge::sorted_from(&lengths, threshold);
                     let keys = |e: &[ShortEdge]| e.iter().map(ShortEdge::key).collect::<Vec<_>>();
-                    assert_eq!(keys(&plain), keys(&quick), "n {n} kind {kind} {threshold}");
+                    for threads in [1, 3] {
+                        let quick = ShortEdge::sorted_from_on(&lengths, threshold, threads);
+                        assert_eq!(
+                            keys(&plain),
+                            keys(&quick),
+                            "n {n} kind {kind} {threshold} threads {threads}"
+                        );
+                    }
                 }
             }
         }

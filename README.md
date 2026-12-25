@@ -217,11 +217,15 @@ For the column reduction: `ASAPH_SWEEP_AT` (16), `ASAPH_BUCKET_QUEUE`
 `ASAPH_BLOCK_SCAN` (1, read once per process).
 
 The pass over the edges is one thread. The column reduction uses as many as
-`RAYON_NUM_THREADS` allows.
+`RAYON_NUM_THREADS` allows, and so do reading the lengths and sorting the
+edges when it is set above 1; they stay on one thread when it is not set. What
+comes out is the same either way.
 
 On Linux with glibc 2.35 or newer, `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, set
 before the program or Python starts, puts large arrays on large pages. In one
-informal look that took 4 to 16 % off the time, most on large inputs.
+informal look that took 4 to 16 % off the time, most on large inputs. The pass
+also asks for large pages itself behind its rows of bits and its list of edges,
+where the system has them; nothing changes but which pages back them.
 
 ## Limits
 
