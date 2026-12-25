@@ -27,6 +27,7 @@ New since 0.12.0:
 Left out: the lock-free and sharded reductions, the GPU pass, the allocators
 (README.md says how to have large pages without them), the switches for
 ablations, and all that canns-lib does besides persistent cohomology.
+docs/adr/0007 has the reasons.
 
 Different for callers of the compiled module: it is `asaph._core`, its
 functions are `ripser_square`, `ripser_condensed` and `ripser_sparse`, they

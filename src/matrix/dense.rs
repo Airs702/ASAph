@@ -6,9 +6,8 @@ use super::{cuts_short_at, longest_finite, negative_lengths_are_rounding, Distan
 use crate::switches::forced;
 use crate::types::{DiameterIndexT, IndexT, ShortEdge, ValueT};
 
-/// The copy by rows takes 4 n^2 bytes. Above this size (n = 16,384) there is
-/// none. The edge sweep and the block scan need it; the edge list of a full
-/// matrix that large takes about as much.
+/// Most bytes for the copy by rows, 4 n^2: enough up to n = 16,384. Above that
+/// there is none, and so no edge sweep and no block scan (docs/adr/0010).
 const ROW_COPY_MAX_BYTES: usize = 1 << 30;
 
 /// The distances of the pairs, as the lower triangle row by row: (1, 0),
@@ -17,7 +16,8 @@ const ROW_COPY_MAX_BYTES: usize = 1 << 30;
 pub struct DenseDistanceMatrix {
     distances: Vec<f32>,
     size: usize,
-    /// The whole matrix, once `fill_rows` was called.
+    /// The whole matrix row by row. Empty until `fill_rows`, and after it too
+    /// if the matrix is too large for a copy or the copy is switched off.
     rows: Vec<f32>,
     cuts_short: bool,
 }
@@ -119,8 +119,9 @@ impl DenseDistanceMatrix {
         (0..size).flat_map(move |j| (j + 1..size).map(move |i| (j, i)))
     }
 
-    /// The last step of the others: `shortest` is the smallest of `distances`,
-    /// or zero if none is negative.
+    /// The common end of the constructors: refuses negative distances, or sets
+    /// them to zero where they are rounding errors. `shortest` is the smallest
+    /// of `distances`, or zero if none is negative.
     fn checked(mut distances: Vec<f32>, size: usize, shortest: f32) -> Result<Self, String> {
         if shortest < 0.0 {
             let longest = longest_finite(distances.iter().copied());
@@ -156,8 +157,9 @@ impl DenseDistanceMatrix {
     pub fn without_copies(self) -> Self {
         let n = self.size;
         let mut is_copy = vec![false; n];
-        // Enough for the copies alone, and rows that differ mostly do so at once.
-        // If they use it up, copies stay, which changes no bar.
+        // A budget of comparisons. A copy costs n of them, so all copies at
+        // most n^2, and other pairs at distance zero mostly differ early. If it
+        // runs out some copies stay, which changes no bar (docs/METHOD.md).
         let mut steps = 2 * n * n;
         for j in 1..n {
             let row = &self.distances[row_start(j)..row_start(j + 1)];
@@ -339,7 +341,7 @@ mod tests {
         // 3, 4, 5 stay: (4, 3), (5, 3), (5, 4)
         let few = matrix(None).without_copies();
         assert_eq!((few.size(), few.distances()), (3, &[5.0, 4.0, 3.0][..]));
-        // 0 and 1 are no copies any more, nor is 1 of 4; 2 is one of 5
+        // now 0 is no copy of 5 and 1 is none of 4; only 2 goes, a copy of 5
         let few = matrix(Some((0, 1))).without_copies();
         assert_eq!(few.size(), 5);
         assert_eq!(few.distances()[0], 4.0);
@@ -347,7 +349,8 @@ mod tests {
         assert_eq!(single.without_copies().size(), 1);
     }
 
-    /// Both lists of edges are one list.
+    /// `edges_under_threshold` and `short_edges_under_threshold` give the same
+    /// edges in the same order.
     #[test]
     fn edges_come_in_filtration_order() {
         let lengths = vec![3.0, 1.0, 2.0, 1.0, f32::INFINITY, 2.0];

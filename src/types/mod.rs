@@ -1,6 +1,7 @@
 // Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
 
-//! The words the engine works with.
+//! The types of the engine: packed simplices, edges, the queue of cofacets, the
+//! results.
 
 pub mod coboundary_heap;
 pub mod edge;

@@ -6,8 +6,9 @@ pub type ValueT = f32;
 pub type IndexT = i64;
 pub type CoefficientT = i16;
 
-/// Low bits of a packed entry that hold the coefficient. The binomial table
-/// refuses to number simplices that would not fit the others.
+/// Low bits of a packed entry that hold the coefficient. The constant of the
+/// same name in utils/binomial.rs, by which indices too large for the other
+/// bits are refused, must be equal.
 const NUM_COEFFICIENT_BITS: u32 = 8;
 const COEFFICIENT_MASK: i64 = (1 << NUM_COEFFICIENT_BITS) - 1;
 
@@ -83,7 +84,8 @@ impl Eq for DiameterEntryT {}
 impl Ord for DiameterEntryT {
     #[inline(always)]
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        // Diameters are not negative, so their bits order them.
+        // Every reader makes sure that a diameter is neither negative nor -0.0,
+        // so its bits order it (docs/adr/0009).
         other
             .diameter
             .to_bits()
@@ -168,7 +170,7 @@ pub struct PivotVal {
 }
 
 impl PivotVal {
-    /// Bits reserved for the coefficient in the low half.
+    /// The low 16 bits hold the coefficient, the 48 above them the position.
     const COEFF_BITS: u32 = 16;
     /// Largest position that survives the shift.
     const MAX_POS: usize = (1usize << (64 - Self::COEFF_BITS)) - 1;

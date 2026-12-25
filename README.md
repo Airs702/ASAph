@@ -26,10 +26,10 @@ The name is provisional, and nothing has been published. 中文说明：[说明.
 | Dimensions | 0 to 15 | 1 and 2, together or 1 alone |
 | Coefficients | modulo any prime up to 251 | primes up to 127 |
 | Results | bars; a representative cocycle for every bar from dimension 1 on | both |
-| Points | also beyond 32,768, if memory and time allow | 3 to 32,768 |
+| Points | dimension 1 alone: up to 600,160, if memory and time allow; with dimension 2 up to 30,495, with dimension 3 up to 5,337, then fewer | 3 to 32,768, with dimension 2 up to 30,495 |
 | Equal lengths | any number | few in dimension 2, more in dimension 1 |
 | Threshold | any length; missing or infinite distances are never joined | yes |
-| Threads | as many as wanted in the column reduction | one |
+| Threads | as many as wanted to look for the columns, one to reduce them | one |
 | Use from | Python, with the arguments of ripser.py; Rust; the command line | all three |
 
 What the last column does not cover goes through the column reduction. The result
@@ -132,8 +132,8 @@ The normal way takes as long as before: 1.00 times, in the median over the 500
 matrices (informal, the two builds in turns). `cargo test` and `pytest` pass.
 
 Not checked: the engine has not been run on an Apple processor. The path that it
-takes there was tried on the timing machine, on 47,397 random inputs and 126
-real matrices, without a difference.
+takes there was tried on the timing machine, on 47,397 random inputs and in 126
+runs on 63 other matrices, without a difference.
 
 ## Build
 
@@ -216,10 +216,11 @@ For the column reduction: `ASAPH_SWEEP_AT` (16), `ASAPH_BUCKET_QUEUE`
 (65536), `ASAPH_APPARENT_PAR` (1), `ASAPH_ROW_READS` (1) and
 `ASAPH_BLOCK_SCAN` (1, read once per process).
 
-The pass over the edges is one thread. The column reduction uses as many as
-`RAYON_NUM_THREADS` allows, and so do reading the lengths and sorting the
-edges when it is set above 1; they stay on one thread when it is not set. What
-comes out is the same either way.
+The pass over the edges is one thread. By columns, as many threads as
+`RAYON_NUM_THREADS` allows look for the columns, and one reduces them.
+Reading the lengths and sorting the edges use as many threads as
+`RAYON_NUM_THREADS` asks for above one, and one thread when it does not ask
+for more. What comes out is the same either way.
 
 On Linux with glibc 2.35 or newer, `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, set
 before the program or Python starts, puts large arrays on large pages. In one
@@ -229,8 +230,12 @@ where the system has them; nothing changes but which pages back them.
 
 ## Limits
 
-- Above dimension 2, above the prime 127 and beyond 32,768 points the column
-  reduction does the work, and it is much slower.
+- Above dimension 2, above the prime 127 and, for dimension 1 alone, beyond
+  32,768 points the column reduction does the work, and it is much slower.
+- A simplex is numbered with 55 bits, so the highest dimension limits the points:
+  600,160 for dimension 1 alone, 30,495 with dimension 2, 5,337 with dimension 3,
+  1,723 with dimension 4, and so on down to 75 with dimension 15. More are refused
+  (`Binomial coefficient overflow`).
 - If many edges have the same length, as with rounded or integer distances,
   dimension 2 goes by columns too. Dimension 1 does if more than 2^25 / n edges
   share one length: among 4,000 points about 130 in one spot are enough, if
@@ -250,7 +255,8 @@ where the system has them; nothing changes but which pages back them.
 - Many points around one large cavity are slow too: 2,400 points on a sphere take
   10.6 s, as many in a ball 0.16 s (informal times).
 - The highest prime is 251. With more than 16 points (copies left out do not
-  count) the highest dimension is 15.
+  count) the highest dimension is 15, and with more than 75 it is lower, because of
+  the 55 bits.
 
 ## Where things are
 
@@ -262,6 +268,8 @@ where the system has them; nothing changes but which pages back them.
 | `src/matrix`, `src/types`, `src/utils` | matrices and cofacets; words of the engine; arithmetic |
 | `src/python.rs`, `python/asaph` | the Python package |
 | `src/main.rs` | the program |
+| `docs/METHOD.md`, `docs/WHY_FAST.md` | how it works; what makes it fast, measured |
+| `docs/adr` | why it is built this way: one record for each decision |
 | `benchmarks` | timings and the scripts that made them |
 
 ## Licence

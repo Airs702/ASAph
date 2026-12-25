@@ -11,8 +11,9 @@ triangle (dimension 2) that represents it as long as it lives.
 
 Ripser and most programs after it do this by columns, one after the other, one
 for every class, and go each time through the cofacets of the simplices in the
-column. Here the edges are walked once, and all classes that are alive are
-carried along (`src/engine/stars.rs`, `src/engine/one_pass.rs`).
+column (a cofacet is the simplex with one more point). Here the edges are walked
+once, and all classes that are alive are carried along (`src/engine/stars.rs`,
+`src/engine/one_pass.rs`).
 
 ## What is kept
 
@@ -30,7 +31,7 @@ labelled triangle are marked in a table of bits.
 Let (u, v) be the next edge. Its *link* is the graph of the points joined to
 both u and v, with the earlier edges among them. Every point w of the link
 gives a triangle (u, v, w), every edge (w, x) of it a tetrahedron. These are
-all the triangles and tetrahedra that come in with this edge.
+all the triangles and tetrahedra that come in with this edge, its *star*.
 
 1. **The link is empty.** The edge joins two components, or it opens a class
    in dimension 1.
@@ -45,12 +46,15 @@ all the triangles and tetrahedra that come in with this edge.
 3. **One point a of the link is joined to all others.** No class of dimension 2
    appears or disappears; the values are carried over from the triangles at a.
 4. **Anything else.** For the coboundary to vanish on (u, v, w, x), the values
-   f(w) = z(u, v, w) on the new triangles must differ along every edge (w, x)
+   f(w) = z(v, u, w) on the new triangles must differ along every edge (w, x)
    of the link by what the old triangles say. f is carried along a spanning
    tree of each component of the link. Where another edge of the link
-   contradicts it, a class ends: the youngest of those that contradict. Every
-   further component of the link ends the youngest class of dimension 1 that
-   differs there, or, if none does, opens a class of dimension 2.
+   contradicts it, a class ends: the youngest of those that contradict. An edge
+   (w, x) need not be looked at if w and x are both joined to one point s on
+   which others hang: all edges at s are looked at, and what does not fit at
+   (w, x) is the sum of what does not fit at (w, s) and at (s, x). Every further
+   component of the link ends the youngest class of dimension 1 that differs
+   there, or, if none does, opens a class of dimension 2.
 
 If only dimension 1 is wanted, an edge is passed over as soon as its link has a
 point and no edge next to it has a label.
@@ -69,11 +73,20 @@ few, which does not change the bars.
 ## Edges of equal length
 
 The order among equal lengths is that of Ripser, and it decides which class
-ends. The edges of one length are still taken one after the other if there are
-at most 32 of them, no triangle holds two of them, and either no tetrahedron
-does and classes appear or disappear at one of them at most, or all links are
-connected and nothing ends. Otherwise their triangles and tetrahedra are listed,
-sorted and taken one by one.
+ends. If every edge of one length is as in step 2 when it comes in, and gets the
+value 0 in dimension 1, they are all passed over, however many they are. If not,
+they are still taken star by star where their order makes no difference. For
+that there have to be at most 32 of them, no triangle may hold two of them, and
+one of these must be true:
+
+- No tetrahedron holds two of them, and at one of them at most the link falls
+  into several components or, if cocycles are wanted, a class of dimension 2
+  ends. Such a class must not have a value next to another of them.
+- No link falls into several components, and no class appears or ends.
+
+Otherwise their triangles and tetrahedra are listed, sorted and taken one by one;
+the triangles alone if every link is empty or as in step 2. For dimension 1 alone
+it is enough that there are at most 32 of them and that no triangle holds two.
 
 ## Copies of a point
 
@@ -111,7 +124,8 @@ The input goes to the column reduction (`src/engine/reduction.rs`, with
 
 - a dimension above 2 is wanted (dimension 1 is then still done in one pass),
 - the prime is above 127,
-- there are fewer than 3 or more than 32,768 points,
+- there are fewer than 3 points, or dimension 1 alone is wanted for more than
+  32,768 (with dimension 2 more than 30,495 are refused, README.md, "Limits"),
 - a pair at distance infinity is in the filtration, because the threshold is
   infinite too,
 - dimension 2 is wanted and equal lengths are the rule: on average an edge
@@ -123,13 +137,34 @@ The input goes to the column reduction (`src/engine/reduction.rs`, with
   for the columns alone.
 
 The column reduction is that of Ripser: the coboundary matrix, longest simplex
-first, with clearing and with apparent pairs left out. After 16 additions a
-column of dimension 1 or 2 is finished by the *edge sweep*, which keeps the
-column but not its coboundary and finds the next pivot by walking the edges.
-Where many edges share a length, it finds the simplices of that length from
-these edges or from the column, whichever looks like less work. The sweep needs a
-dense matrix of at most 16,384 points, a finite threshold and a prime up to 127;
-elsewhere the queue of the coboundary stays.
+first. The *pivot* of a column is the first simplex, in the order of the
+filtration, of what the additions have left of its coboundary. Two kinds of
+simplices get no column: the pivots of the dimension below (*clearing*) and, in
+the last dimension, the birth sides of apparent pairs. An *apparent pair* is
+here a simplex s and a cofacet t of the same diameter, where t is the first
+cofacet of s and s the last facet of t. The reduction would pair the two without
+any addition: s, the *birth side*, opens a class that t, the *death side*, ends
+at once.
+
+If dimension 2 is the last one, all lengths are finite and there are at most
+23,168 points ([0006](adr/0006-apparent-pairs.md)), its columns are found edge by
+edge, with one row of bits for every point that shows the points joined to it so
+far (`triangles_by_longest_edge` in `assembly.rs`). A triangle is its longest
+edge e = (u, v) and a point w that is joined to u and to v; the set L of these
+points is one AND of two rows. If no other edge has the length of e, the cofacets
+of (e, w) of that length are the (e, w, x) with x in L and joined to w. The one
+of highest index has the largest such x, and its facets of that length are (e, w)
+and (e, x). So (e, w) is the birth side of an apparent pair if and only if some
+x > w lies in L and in the row of w, and is then never written down. If other
+edges have the length of e, every triangle at e is tested by itself, and one with
+several longest edges is taken at the one of lowest index.
+
+After 16 additions a column of dimension 1 or 2 is finished by the *edge sweep*,
+which keeps the column but not its coboundary and finds the next pivot by
+walking the edges. Where many edges share a length, it finds the simplices of
+that length from these edges or from the column, whichever looks like less work.
+The sweep needs a dense matrix of at most 16,384 points, a finite threshold and
+a prime up to 127; elsewhere the queue of the coboundary stays.
 
 ## What it costs
 
@@ -142,9 +177,9 @@ The labels cost what the open classes make them cost. That is little where no
 large cavity stays open. It is much where one does, because many triangles then
 carry a value: 2,400 points take 0.16 s in a ball and 10.6 s on a sphere
 (informal times). And it is much where thousands of classes are open at the same
-time, as for random distances. Those are slower here than in ripser-forest, and
-modulo 47 also slower than in PCPH, which knows modulo 2 only; modulo 2 they are
-faster here than in PCPH.
+time, as for random distances. Those are slower here than in ripser-forest. PCPH
+computes modulo 2 only; compared with it they are faster here modulo 2 and
+slower modulo 47.
 
 The pass runs on one thread.
 

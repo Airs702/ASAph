@@ -3,45 +3,16 @@ use crate::switches::{forced, number};
 use crate::types::{CoefficientT, DiameterEntryT, EntryT, IndexT, ValueT};
 use crate::utils::edge_ends;
 
-/// The queue of the cofacets of a working column: a binary heap that yields
-/// the smallest diameter first and, among equal diameters, the largest index.
+/// The queue of a working column: a binary heap that yields the smallest
+/// diameter first and, among equal diameters, the largest index. A column has
+/// two, for its cofacets and for its own simplices.
 ///
-/// `pop` moves the hole down only as far as the last entry has to go, where
-/// `std::collections::BinaryHeap` moves it to the bottom and back up: in a
-/// heap larger than the caches that is a miss on every level.
-///
-/// BUCKETS. A few columns grow this heap to tens of millions of entries, and
-/// then every pop walks some 26 levels of a gigabyte. So once a column's heap
-/// reaches `SPILL_AT` entries it is split by diameter:
-///
-///   * `data` stays an exact binary heap, but only of the entries whose
-///     diameter falls in the current bucket (or before it);
-///   * every other entry is appended, unordered, to the bucket of its
-///     diameter (`Far`), 12 bytes each instead of 16;
-///   * when `data` runs empty the next non-empty bucket is moved into it and
-///     heapified.
-///
-/// The order of the pops is the one of the plain heap. The bucket number is a
-/// non-decreasing function of the diameter, so an entry in a later bucket has
-/// a strictly larger diameter than every entry of an earlier one, and the
-/// order inside a bucket is kept by the same binary heap as before. Pushes
-/// that land before the current bucket (the cofacets of an added column are
-/// pushed one by one and cancel among themselves) go into `data`, where they
-/// surface first.
-///
-/// DIAMETER TABLE. Most of what a long column still pushes on the heap has
-/// exactly the diameter of the entry being cancelled. Every cofacet of that
-/// diameter built on a simplex that contains the edge e = (u, v) realising it
-/// is {u, v} plus one free vertex (a triangle) or two (a tetrahedron), and
-/// among simplices that share {u, v} the order of the simplex index is the
-/// order of the free vertex, or of the pair index C(max, 2) + min of the two
-/// free vertices. So those entries are kept in a table addressed by that key
-/// (`Table`): a push adds a coefficient to a slot, equal simplices cancel on
-/// arrival, and the next entry is the highest slot in use. `pop` returns
-/// whichever of the heap's top and the table's top comes first, so the order
-/// is still that of one plain heap with equal simplices merged. Nothing
-/// depends on the edge length being unique: an entry of the same diameter
-/// that does not contain e stays on the heap.
+/// From `SPILL_AT` entries on a heap is split. Entries up to the current bucket
+/// of diameters stay in it, later ones lie unordered in `Far`, and those of the
+/// pivot's diameter go to `Table` where they can. The pops come in the order of
+/// one heap. Equal simplices that meet in `Table` come out as one, all others
+/// one after the other, and `pop_pivot` adds them up. The reasons, and what the
+/// split may still be worth: docs/adr/0005.
 #[derive(Debug, Clone)]
 pub struct CoboundaryHeap {
     data: Vec<DiameterEntryT>,
@@ -57,7 +28,7 @@ pub struct CoboundaryHeap {
     spill_from: usize,
     /// Number of buckets a split uses.
     buckets: usize,
-    /// The entries of one diameter, addressed by vertex (see the type's notes).
+    /// Entries of the pivot's diameter, addressed by vertex.
     table: Table,
 }
 
@@ -67,12 +38,11 @@ impl Default for CoboundaryHeap {
     }
 }
 
-/// Heap size, in entries, at which a column's heap is split: 2^18 entries are
-/// 4 MB, about where the heap stops fitting the per-core cache.
+/// Entries at which a column's heap is split: 2^18 of them are 4 MB.
 const SPILL_AT: usize = 1 << 18;
 /// Buckets per split. 12 bytes of bookkeeping each (98 KB in all). Every
-/// non-empty bucket ends in a partly filled chunk, so more of them would only
-/// cost memory: as it is, at most 8,192 * 388 bytes = 3.2 MB hold nothing.
+/// non-empty bucket ends in a partly filled chunk: at most 8,192 * 388 bytes =
+/// 3.2 MB that hold nothing (docs/adr/0005).
 const BUCKETS: usize = 1 << 13;
 /// Entries per chunk of bucket storage: 4 + 32 * 12 = 388 bytes.
 const CHUNK: usize = 32;
@@ -94,7 +64,8 @@ fn table_requested() -> bool {
     forced("ASAPH_DIAMETER_TABLE").unwrap_or(true)
 }
 
-/// Largest table, in slots of one byte: C(n, 2) for n = 5,793.
+/// Largest table, in slots of one byte: C(n, 2) for n = 5,793. With more points
+/// dimension 2 has no table, and all entries go to the heap (docs/adr/0005).
 const TABLE_MAX: usize = 1 << 24;
 /// Not the bit pattern of any diameter (a NaN).
 const NO_BITS: u32 = u32::MAX;
@@ -150,11 +121,23 @@ impl TableKey {
     }
 }
 
-/// The entries of ONE diameter that contain the edge (u, v), one slot per
-/// free vertex or pair of free vertices.
+/// Entries of one diameter that contain the edge (u, v) of that length, one
+/// slot per free vertex (triangles) or pair of free vertices (tetrahedra).
+///
+/// Most of what a long column still pushes has exactly the diameter of the
+/// entry being cancelled. Here a push adds a coefficient to a slot, so equal
+/// simplices cancel on arrival, and the next entry is the highest slot in use:
+/// among simplices that share (u, v) the index orders them as the free vertex
+/// does, or as the pair index C(max, 2) + min of the two free vertices. `pop`
+/// returns the top of the heap or that of the table, whichever comes first.
+///
+/// The heap holds entries of this diameter too: those without (u, v), so the
+/// length of that edge need not be unique, and some with it, such as the pivot
+/// itself. A simplex can be in both; `pop_pivot` adds the two up.
 #[derive(Debug, Clone)]
 struct Table {
-    /// Switched on for this heap.
+    /// False when switched off, and for good once `bind_table` finds that the
+    /// table for this input would be too large.
     on: bool,
     /// Coefficient per key, 0 = no entry.
     coeff: Vec<u8>,
@@ -349,13 +332,22 @@ const EMPTY: Bucket = Bucket {
     fill: 0,
 };
 
-/// The entries of a split heap that lie after the current bucket.
+/// The entries of a split heap that lie after the current bucket, 12 bytes each
+/// in place of 16.
+///
+/// When the heap and the table are both empty, the next bucket that holds
+/// entries is moved into the heap. The number of the bucket never falls as the
+/// diameter grows, so every entry of a later bucket has a larger diameter than
+/// all entries of an earlier one, and inside a bucket the heap gives the order.
+/// What is pushed at or before the current bucket goes on the heap, where it
+/// comes out in its turn.
 #[derive(Clone)]
 struct Far {
     /// bucket(d) = min(buckets - 1, floor((d - lo) * scale)), 0 below `lo`.
     lo: f64,
     scale: f64,
-    /// `data` holds every entry whose bucket is <= `cur`.
+    /// No bucket up to `cur` holds an entry: those are in `data` or in the
+    /// table.
     cur: usize,
     /// Entries held in buckets.
     len: usize,
@@ -492,13 +484,12 @@ impl CoboundaryHeap {
         }
     }
 
-    /// Switches the diameter table on or off for this heap.
     #[cfg(test)]
     pub fn set_table(&mut self, on: bool) {
         self.table.on = on;
     }
 
-    /// Entries held, in the heap and in the buckets.
+    /// Entries held: in the heap, in the buckets and in the table.
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.data.len() + self.far.as_ref().map_or(0, |far| far.len) + self.table.count
@@ -523,7 +514,8 @@ impl CoboundaryHeap {
         self.limit = self.spill_from;
     }
 
-    /// Gives the memory back: the heap's, and outside a split the buckets'.
+    /// Gives back the memory of the heap, and outside a split that of the
+    /// buckets and of the table.
     #[inline(always)]
     pub fn shrink_to_fit(&mut self) {
         self.data.shrink_to_fit();
@@ -679,23 +671,16 @@ impl CoboundaryHeap {
         self.table.add(key, coefficient);
     }
 
-    /// `true` when `a` is GREATER than `b` in `DiameterEntryT`'s `Ord`, i.e.
-    /// when `a` belongs nearer the TOP of the heap.
-    ///
-    /// `DiameterEntryT`'s `Ord` compares `other.diameter` against
-    /// `self.diameter` -- the SMALLER diameter is the "greater" one, which is
-    /// what makes the max-heap yield the smallest diameter first, and on a tie
-    /// the LARGER index is the "greater" one.
+    /// `a > b` in the order of `DiameterEntryT`, written out: `a` comes nearer
+    /// the top.
     #[inline(always)]
     fn above(a: &DiameterEntryT, b: &DiameterEntryT) -> bool {
         let da = a.diameter.to_bits();
         let db = b.diameter.to_bits();
         if da != db {
-            // smaller diameter is "greater". The bit patterns of
-            // non-negative floats compare in the same order as the floats.
+            // the bits of non-negative floats are ordered as the floats are
             da < db
         } else {
-            // on a tie the larger index is "greater".
             a.get_index() > b.get_index()
         }
     }
@@ -750,7 +735,6 @@ impl CoboundaryHeap {
                 hi = e.diameter;
             }
         }
-        // `hi` starts at `lo` and only ever moves to a larger finite value
         if !lo.is_finite() || hi <= lo {
             return;
         }
@@ -904,7 +888,6 @@ impl CoboundaryHeap {
             if l >= n {
                 break;
             }
-            // pick the child that is nearer the top
             let mut child = l;
             let r = l + 1;
             if r < n && Self::above(&self.data[r], &self.data[l]) {
@@ -928,15 +911,9 @@ mod tests {
     use crate::types::{DiameterEntryT, IndexT};
     use std::collections::BinaryHeap;
 
-    /// The hand-rolled heap must yield the SAME pop order as
-    /// `std::collections::BinaryHeap` for the same input, or the reduction
-    /// would pick different pivots and the barcode would change.
-    ///
-    /// The comparison is a total order on (diameter, index) with the
-    /// coefficient packed into the entry, so the two heaps agree on the
-    /// ORDER of the elements even though they disagree on the order of
-    /// EQUAL elements -- which is fine, because equal elements are
-    /// interchangeable for the reduction.
+    /// The heap must pop like `std::collections::BinaryHeap`: another order
+    /// would give other pivots. Entries of equal diameter and index may come in
+    /// either order, because the reduction adds them up.
     #[test]
     fn pop_order_matches_binary_heap() {
         let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -977,8 +954,7 @@ mod tests {
         assert!(a == b, "the two heaps disagree on the pop order");
     }
 
-    /// A heap must pop its elements in non-increasing "greatness" order, i.e.
-    /// the smallest diameter first (and, on a tie, the largest index first).
+    /// The smallest diameter first, and among equal ones the largest index.
     #[test]
     fn pops_in_reduction_order() {
         let mut h = CoboundaryHeap::with_capacity(8);
@@ -1290,8 +1266,9 @@ mod tests {
                     mine.note_pivot(diameter);
                     let l = ((diameter - 1.0) / 0.03125).round() as usize;
                     let (u, v) = edges[l];
-                    // a facet of the pivot: without one of its free vertices
-                    // when it is on the edge, without any vertex otherwise
+                    // a facet of the pivot: if the pivot contains the edge, a
+                    // free vertex is dropped (a triangle has one, a tetrahedron
+                    // two), else any one of its vertices
                     let whole: Vec<usize> = vertices_of[&index].clone();
                     let free: Vec<usize> = if whole.contains(&u) && whole.contains(&v) {
                         whole
@@ -1371,8 +1348,8 @@ mod tests {
         assert!(binds > 500, "table bound {binds} times");
     }
 
-    /// The pair key orders tetrahedra on a common edge as their index does,
-    /// and the table gives back the index it was not told.
+    /// The pair key orders the tetrahedra on one edge as their index does, and
+    /// `top` works that index out from the key.
     #[test]
     fn table_keys_order_like_simplex_indices() {
         const N: usize = 23;

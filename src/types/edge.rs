@@ -93,7 +93,8 @@ impl ShortEdge {
     fn kept(lengths: &[ValueT], threshold: ValueT, threads: usize) -> (usize, i32, i32) {
         let block = |block: &[ValueT]| {
             let (mut count, mut low, mut high) = (0usize, i32::MAX, i32::MIN);
-            // 32 bits for everything, so that it goes in wide registers
+            // a u32 counter, as wide as the lengths, so that the loop
+            // vectorizes
             let mut here = 0u32;
             for &d in block {
                 let keep = d <= threshold;
@@ -244,10 +245,14 @@ impl ShortEdge {
         }
     }
 
-    /// The edges up to the threshold, sorted, from the lengths of (1, 0),
-    /// (2, 0), (2, 1), ... They go into pieces by the leading bits of their
-    /// length, longest index first, and every piece is sorted by the other bits,
-    /// up to 11 at a time. No step changes the order of equal lengths.
+    /// The edges up to the threshold in the order of the filtration, from the
+    /// lengths of (1, 0), (2, 0), (2, 1), ...
+    ///
+    /// A stable radix sort. Largest index first, the edges go into pieces by
+    /// the leading bits of their length; every piece is then sorted by the
+    /// other bits, up to 11 at a time, or by comparison if it is short. So
+    /// equal lengths stay by falling index. Other ways that were tried:
+    /// docs/adr/0011.
     pub fn sorted_from(lengths: &[ValueT], threshold: ValueT) -> Vec<Self> {
         let threads = crate::switches::prep_threads();
         Self::sorted_from_on(

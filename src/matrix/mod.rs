@@ -60,8 +60,10 @@ pub trait DistanceMatrix: Sync {
     fn cuts_short(&self) -> bool;
 }
 
-/// Comparing after every length saves reads where most candidates are
-/// rejected, and costs more than it saves where most are kept.
+/// Share of rejected pairs from which the diameter of a cofacet is compared
+/// with the threshold after every length. That saves reads where most
+/// candidates are rejected, and costs more than it saves where most are kept
+/// (docs/adr/0010).
 const CUT_SHORT_FROM: f64 = 0.7;
 
 fn cuts_short_at(share: f64) -> bool {
@@ -69,7 +71,7 @@ fn cuts_short_at(share: f64) -> bool {
 }
 
 /// A negative length no larger than this share of the longest one is a rounding
-/// error of zero, as in `-log(1 + 1e-7)` or `1 - correlation`.
+/// error of zero, as in `-log(1 + 1e-7)` or `1 - correlation` (docs/adr/0009).
 const ROUNDING: f32 = 1e-6;
 
 /// The reduction orders lengths by their bits, which is right for

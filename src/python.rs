@@ -25,9 +25,10 @@ enum Square<'py> {
     Double(PyReadonlyArray2<'py, f64>),
 }
 
-/// The upper triangle of a square matrix. It is copied, here as below: numpy
-/// does not keep another Python thread from writing to an array that is being
-/// read.
+/// The upper triangle of a square matrix, as a copy: `compute` runs without the
+/// interpreter lock, and numpy does not keep another thread from writing to an
+/// array that is being read. `ripser_condensed` and `ripser_sparse` copy their
+/// input for the same reason.
 fn upper_triangle<T: numpy::Element + Copy>(
     d: &PyReadonlyArray2<T>,
     single: impl Fn(T) -> f32,

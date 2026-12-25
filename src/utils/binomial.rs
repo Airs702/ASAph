@@ -1,7 +1,9 @@
 // Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
 use crate::types::IndexT;
 
-/// Simplex indices leave 8 bits of a 64-bit word free for a coefficient.
+/// Simplex indices leave 8 bits of a 64-bit word free for a coefficient. Must
+/// equal the constant of the same name in types/primitives.rs. This is what
+/// limits the points: to 30,495 where dimension 2 is wanted (docs/adr/0011).
 const NUM_COEFFICIENT_BITS: usize = 8;
 const MAX_SIMPLEX_INDEX: IndexT =
     (1i64 << (8 * std::mem::size_of::<IndexT>() - 1 - NUM_COEFFICIENT_BITS)) - 1;
@@ -42,13 +44,14 @@ impl BinomialCoeffTable {
         Ok(Self { b, n_max, k_max })
     }
 
+    /// C(n, k). Neither may be negative or larger than what `new` was given:
+    /// only debug builds check it.
     #[inline(always)]
     pub fn get(&self, n: IndexT, k: IndexT) -> IndexT {
         debug_assert!(n >= 0 && k >= 0);
         debug_assert!((n as usize) < self.n_max);
         debug_assert!((k as usize) < self.k_max);
-        // SAFETY: callers stay inside the table they made; the assertions above
-        // hold that up in every build with debug assertions.
+        // SAFETY: the caller's duty, see above.
         unsafe {
             *self
                 .b
@@ -154,7 +157,8 @@ mod tests {
                 assert_eq!(edge_ends(number(u, v)), (u as usize, v as usize));
             }
         }
-        // as far as edges can be numbered
+        // around the powers of two up to 2^27 points; for dimension 0 alone the
+        // table takes up to 2^28
         for bits in 9..28 {
             for u in [(1 << bits) - 1, 1 << bits, (1 << bits) + 1] {
                 for v in [0, 1, u / 2, u - 1] {

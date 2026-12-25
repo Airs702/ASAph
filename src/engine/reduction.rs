@@ -33,7 +33,7 @@ use rayon::prelude::*;
 const LOOK_AHEAD: usize = 1 << 16;
 
 /// From this many columns on, looking for apparent pairs ahead of the
-/// reduction pays for itself.
+/// reduction pays for itself (docs/adr/0006).
 const LOOK_AHEAD_FROM: usize = 1 << 18;
 
 fn looks_ahead(columns: usize) -> bool {
@@ -57,7 +57,8 @@ pub struct MatrixReducer<'a, M> {
     pub dist: &'a M,
     pub n: IndexT,
     pub threshold: ValueT,
-    /// Only bars with death > birth * ratio are reported.
+    /// Only bars with death > birth * ratio are reported. Every caller passes
+    /// 1.0 (docs/adr/0012).
     pub ratio: f32,
     pub modulus: CoefficientT,
     pub binomial_coeff: &'a BinomialCoeffTable,
@@ -126,8 +127,8 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
     }
 
     /// The cofacet `entry` makes a zero-apparent pair with, or index -1. Unlike
-    /// the filter of the last dimension this also pairs through missing pairs
-    /// of infinite length, as the reduction of the column would.
+    /// `ApparentOracle::zero_apparent_cofacet` this takes simplices of infinite
+    /// diameter too, as the reduction of their column would.
     fn apparent_cofacet(&self, entry: DiameterEntryT, dim: IndexT) -> DiameterEntryT {
         let oracle = self.oracle();
         let cofacet = oracle.zero_pivot_cofacet(entry, dim);
@@ -159,8 +160,8 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
     /// index -1 when there is none left.
     #[inline(always)]
     fn pop_pivot(&self, column: &mut CoboundaryHeap) -> DiameterEntryT {
-        // A queue that has not been split is driven with the calls that test
-        // nothing.
+        // The plain calls leave out the test for a split, so they are only for
+        // a heap that is not split. The result is the same.
         if column.is_plain() {
             self.pop_pivot_with(column, |c| c.pop_plain(), |c, e| c.push_plain(e))
         } else {
@@ -199,7 +200,7 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
         }
     }
 
-    /// The same simplex, which stays in the queue as one entry.
+    /// Like `pop_pivot`, but the simplex stays in the queue, as one entry.
     #[inline(always)]
     fn get_pivot(&self, column: &mut CoboundaryHeap) -> DiameterEntryT {
         let result = self.pop_pivot(column);
@@ -479,8 +480,9 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
 
             let mut rounds = 0u64;
             loop {
-                // A column that has gone on for this long is finished by the
-                // edge sweep, which needs no queue of all cofacets.
+                // A long column goes to the edge sweep. That reads the terms
+                // with `plain_entries`, so the column's own heap must not have
+                // been split.
                 if rounds == sweep_at
                     && pivot.get_index() != -1
                     && !matches!(owner, PivotOwner::Nobody)

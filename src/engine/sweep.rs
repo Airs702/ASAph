@@ -2,16 +2,17 @@
 //!
 //! The ordinary reduction keeps every cofacet of every simplex added to the
 //! column in a queue. This keeps only the column itself (the cochain `z`) and
-//! walks the edges by length. At edge `e` of length `r` the simplices of
-//! diameter `r` are `e` plus free vertices, and the few terms of the
-//! coboundary of `z` that live there are computed on the spot:
+//! walks the edges by length. At an edge `e` = (u, v), u > v, of length `r` the
+//! simplices of diameter `r` are `e` plus free vertices, and the few terms of
+//! the coboundary of `z` that live there are computed on the spot:
 //!   H1: triangle (e, x)       -> k + z(u,x) - z(v,x)
 //!   H2: tetrahedron (e, x, y) -> g(x,y) + c(x) - c(y)
-//! up to sign, `c(w)` being the coefficient of triangle (e, w) and `g` the
-//! terms of older triangles. Edges of equal length are taken together, with a
-//! queue of the simplices of that length. Pivots appear in the same order, with
-//! the same owners and factors, as in the queue version, so bars and cocycles
-//! agree.
+//! up to sign. `k` is z(v,u), `c(w)` the coefficient of triangle (e, w) with
+//! its sign turned if `odd(u, v, w)`, and `g` the terms of older triangles,
+//! those of z that are shorter than `r` (`older_term`). Edges of equal length
+//! are taken together, with a queue of the simplices of that length. Pivots
+//! appear in the same order, with the same owners and factors, as in the queue
+//! version, so bars and cocycles agree.
 
 use super::reduction::{MatrixReducer, PivotOwner};
 use super::store::ColumnStore;
@@ -25,21 +26,21 @@ use rustc_hash::FxHashMap;
 use std::collections::BinaryHeap;
 use std::sync::Arc;
 
-/// Additions after which a column goes to the sweep. One addition may bring a
-/// whole stored column, each simplex of it with about n cofacets to queue, so
-/// a column changes over early.
+/// Additions after which a column goes to the sweep. Why 16, and why it is not
+/// the best number for every input: docs/adr/0004.
 pub fn sweep_at() -> u64 {
     number("ASAPH_SWEEP_AT").map_or(16, |n| n as u64)
 }
 
-/// Length as an ordered integer; + 0.0 turns -0.0 into 0.0.
+/// Length as an ordered integer. The readers have already turned -0.0 into 0.0
+/// (docs/adr/0009); + 0.0 does it once more.
 #[inline(always)]
 fn bits_of(e: &ShortEdge) -> u32 {
     (e.get_diameter() + 0.0).to_bits()
 }
 
-/// Where the class of edges of one length that begins at `i` ends. Mostly it is
-/// that one edge; a class of many is not walked for this.
+/// The end of the run of edges of one length that begins at `i`. Found in
+/// doubling steps, because one run can hold nearly every edge.
 #[inline(always)]
 fn class_end(edges: &[ShortEdge], i: usize) -> usize {
     let bits = bits_of(&edges[i]);
@@ -56,11 +57,13 @@ pub struct Sweeper {
     words: usize,
     p: u32,
     edges: Arc<Vec<ShortEdge>>,
-    /// near[x] = points joined to x by one of the first `filled` edges
+    /// Row x: the points joined to x by one of the first `filled` edges.
     near: Vec<u64>,
     filled: usize,
-    /// Per vertex a, the terms of z at it. H2: (x > y, coefficient) of the
-    /// triangles {a, x, y}; H1: (x, x, coefficient) of the edges {a, x}
+    /// Per vertex a, the terms of z at it as (x << 16 | y, coefficient). H2:
+    /// the triangles {a, x, y} with x > y; H1: the edges {a, x}, with y = x.
+    /// Terms of the length at hand are not in it yet: `sweep_column` keeps them
+    /// in its list `own`.
     links: Vec<Vec<(u32, u32)>>,
     linked: Vec<u16>,
     /// H1: z as an antisymmetric matrix
@@ -70,23 +73,31 @@ pub struct Sweeper {
     cset: Vec<u64>,
     gval: Vec<u8>,
     gset: Vec<u64>,
-    /// Columns it has finished, the edges it walked for them, and the classes
-    /// of several edges it took from their edges and from the column.
+    /// Columns it has taken over.
     pub columns: u64,
+    /// Edges walked for them.
     pub edges_walked: u64,
+    /// Runs of edges of equal length whose simplices were found from the edges.
     pub classes_by_edges: u64,
+    /// Those whose simplices were found from the terms of the column.
     pub classes_by_column: u64,
 }
 
+/// Is point x in the row? It has to be below 64 times the words of the row: the
+/// read is not checked.
 #[inline(always)]
 fn bit(row: &[u64], x: usize) -> bool {
+    // SAFETY: the caller's duty, see above.
     unsafe { *row.get_unchecked(x >> 6) >> (x & 63) & 1 != 0 }
 }
 
-/// Bit i set where a[i] + add (mod p) != b[i], over 64 entries.
+/// Bit i set where `a[i] + add != b[i]` modulo p, over 64 entries. All values
+/// are below p, and p is at most 127, so that the sum of two fits a byte
+/// (`Sweeper::new` refuses larger primes).
 #[inline(always)]
 fn neq64(a: &[u8], add: u8, b: &[u8], p: u8) -> u64 {
     let (a, b) = (&a[..64], &b[..64]);
+    // SAFETY: both slices hold 64 entries, and SSE2 is part of every x86_64.
     #[cfg(target_arch = "x86_64")]
     unsafe {
         use std::arch::x86_64::*;
@@ -273,7 +284,8 @@ fn merge_older(g: &mut Older, p: u32) {
     });
 }
 
-/// Sign (+1 -> false) of w against the edge u > v: parity of {u, v below w}.
+/// True if triangle {u, v, w} has the coefficient -1 in the coboundary of the
+/// edge (u, v), u > v. That is so if exactly one of u and v lies below w.
 #[inline(always)]
 fn odd(u: usize, v: usize, w: usize) -> bool {
     (u < w) ^ (v < w)
@@ -288,8 +300,10 @@ fn neg_if(b: bool, c: u32, p: u32) -> u32 {
     }
 }
 
-/// The term triangle {a, x, y} (x > y) contributes to tetrahedron
-/// {a, w, x, y}, in the primed sign convention of edge {a, w}.
+/// What triangle {a, x, y}, x > y, with coefficient c adds to g(x, y) at the
+/// edge {a, w} (see the top of this file): c with its sign in the tetrahedron
+/// {a, w, x, y}, turned if exactly one of `odd(u, v, x)` and `odd(u, v, y)`
+/// holds, as in c(x) - c(y).
 #[inline(always)]
 fn older_term(a: usize, w: usize, x: usize, y: usize, c: u32, p: u32) -> u32 {
     let (u, v) = (a.max(w), a.min(w));
@@ -322,8 +336,8 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         o.map(|v| v as usize)
     }
 
-    /// The simplices of stored column `j` times the factor that cancels a
-    /// pivot of coefficient `have`, its own simplex first.
+    /// The simplices of the stored column that `pv` names, its own simplex
+    /// first, times the factor that cancels a pivot of coefficient `have`.
     fn stored_simplices(&self, c: &Column, pv: PivotVal, have: u32, out: &mut Vec<DiameterEntryT>) {
         let p = self.modulus as u32;
         let inv = self.multiplicative_inverse[pv.coeff() as usize] as u32;
@@ -570,7 +584,8 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
                         }
                         let mut diff = 0;
                         if plain != 0 {
-                            // c[y] + 0 != cx
+                            // no older term here, g = 0: something is left over
+                            // where c(x) != c(y)
                             let cxs = [cx; 64];
                             diff = plain & neq64(&s.c[w * 64..], 0, &cxs, p as u8);
                         }
@@ -665,13 +680,13 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         });
     }
 
-    /// Several edges share the length: queue the simplices of this diameter.
+    /// Several edges share the length: queues the simplices of that diameter
+    /// and reduces them in order. Returns the pivot nobody owns, if there is
+    /// one.
     ///
-    /// They are found from the edges of the class, each with the terms at its
-    /// two ends, or from the terms of the column, each with all the points,
-    /// whichever looks like less work. A class can hold nearly every edge, when
-    /// many points are the same or the lengths take a few values only. It is
-    /// not walked then for a column of a few terms.
+    /// The simplices are found from the edges of the run or from the terms of
+    /// the column, whichever looks like less work: a run can hold nearly every
+    /// edge.
     #[inline(never)]
     fn sweep_ties(
         &self,
@@ -687,9 +702,9 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         let diam = f32::from_bits(bits);
         let mut found = Vec::new();
         let terms = c.reduction.plain_entries();
-        // An edge takes about as long as 8 points of a term (measured on the
-        // machine of the timings; 4 to 32 hardly differ). A queue that was split
-        // shows only part of its terms.
+        // An edge of the run is taken to cost as much as testing 8 points for a
+        // term (docs/adr/0004). After a split `plain_entries` shows only part
+        // of the terms.
         if c.reduction.is_plain() && terms.len() * n < 8 * (j - i) {
             s.classes_by_column += 1;
             for &e in terms {

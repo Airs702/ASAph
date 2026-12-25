@@ -21,14 +21,15 @@ fn block_scan_requested() -> bool {
 /// Candidates tested per step of the batched scan: one bit each in a `u64`.
 const SCAN_BLOCK: usize = 64;
 
-/// Which of the `len <= 64` candidates `at..at + len` give a cofacet of
-/// diameter <= `threshold`: bit `i` is set when the maximum of `own` (the
-/// simplex's diameter, not NaN) and entry `at + i` of each row that begins at
-/// one of `starts` is.
+/// Bit `i` is set when candidate `at + i` gives a cofacet up to `threshold`:
+/// when neither `own`, the diameter of the simplex, nor `rows[start + at + i]`
+/// for any of `starts` is larger. The vertices of the simplex get a bit too;
+/// the caller leaves them out. A NaN in `rows` is passed over, as by `f32::max`
+/// in `next`.
 ///
-/// A NaN distance leaves the maximum as it is, as `f32::max` does in the
-/// one-at-a-time loop, so the two accept exactly the same candidates. The
-/// diameters themselves are not taken from here.
+/// The caller guarantees `len <= 64`, an `own` that is not NaN, and
+/// `start + at + len <= rows.len()`: the reads are not checked in release
+/// builds.
 #[inline(always)]
 fn accept_mask(
     rows: &[f32],
@@ -47,8 +48,8 @@ fn accept_mask(
         let mut mask = 0u64;
         let mut i = 0;
         // SSE2 is part of every x86_64 target, so no detection is needed.
-        // SAFETY: each row holds `size` entries from its start and
-        // `at + len <= size`, so the four entries read are inside it.
+        // SAFETY: the caller guarantees `start + at + len <= rows.len()`, so
+        // the four entries read are inside `rows`.
         unsafe {
             let limit = _mm_set1_ps(threshold);
             let floor = _mm_set1_ps(own);
@@ -121,15 +122,10 @@ fn cofacet_coefficient(k: IndexT, base: CoefficientT, modulus: CoefficientT) -> 
     }
 }
 
-/// The maximum of the simplex's own diameter and the distances from the new
-/// vertex to its vertices, read in order.
-///
-/// With `cut_short` it stops at the first distance of `reject_at` or more. A
-/// caller keeps a cofacet only when its diameter is up to the threshold, and
-/// the diameter is no less than what has been read, so the rest cannot change
-/// the answer. What is returned then is only a part of the maximum, but above
-/// the threshold already, and nobody keeps it. Under an infinite threshold it
-/// stops at an infinite length, which is the maximum itself.
+/// The diameter of a cofacet: the maximum of `diameter` and `distances`. With
+/// `cut_short` it stops at the first distance of `reject_at` or more. The
+/// result is then above a finite threshold but may be less than the diameter,
+/// so whoever calls `next` compares it with the threshold first.
 #[inline(always)]
 fn running_max(
     mut diameter: ValueT,
@@ -158,22 +154,25 @@ pub struct Cofacets<'a, M> {
     simplex: DiameterEntryT,
     modulus: CoefficientT,
     dist: &'a M,
-    /// `dist.rows()`, and where the row of each simplex vertex starts in it.
-    /// Candidates are visited by decreasing vertex, so each simplex vertex
-    /// gives one contiguous stream of reads. Empty: read through `get`.
+    /// `dist.rows()`. Empty where there is no copy by rows: distances are then
+    /// read through `get`.
     rows: &'a [f32],
+    /// Where the row of each vertex of the simplex starts in `rows`.
     row_starts: [usize; MAX_VERTICES],
     binomial_coeff: &'a BinomialCoeffTable,
-    /// The least distance that rejects a cofacet: the next number above a
-    /// finite threshold, and infinity for an infinite one. One comparison per
-    /// read for both.
+    /// The distance at which `running_max` may stop: the next f32 above a
+    /// finite threshold, which rejects the cofacet. Under an infinite threshold
+    /// it is infinity: nothing is rejected, but the maximum cannot grow any
+    /// more. The threshold must not be -0.0, which has a negative number as the
+    /// next one by its bits; `rips_dense` and `rips_sparse` see to that.
     reject_at: ValueT,
     cut_short: bool,
 }
 
 impl<'a, M: DistanceMatrix> Cofacets<'a, M> {
-    /// Every cofacet of `simplex` above the `threshold` will be rejected by
-    /// the caller. A diameter up to it is exact; one above it need not be.
+    /// The cofacets of `simplex`. The caller must drop every one above
+    /// `threshold`: its diameter may be too small (`running_max`). Up to the
+    /// threshold diameters are exact.
     pub fn new(
         simplex: DiameterEntryT,
         dim: IndexT,
@@ -238,6 +237,8 @@ impl<'a, M: DistanceMatrix> Cofacets<'a, M> {
         self.v + 1
     }
 
+    /// The next cofacet. Only after `has_next` has returned true: the reads are
+    /// not checked in release builds.
     #[allow(clippy::should_implement_trait)]
     #[inline(always)]
     pub fn next(&mut self) -> DiameterEntryT {
@@ -249,9 +250,6 @@ impl<'a, M: DistanceMatrix> Cofacets<'a, M> {
             debug_assert!(self.k >= 0, "k should not be negative");
         }
 
-        // The loop's state is hoisted out of it: a call through the matrix may
-        // write through `self`, so the compiler reloads these fields on every
-        // iteration. A local cannot be aliased.
         let reject_at = self.reject_at;
         let cut_short = self.cut_short;
         let v = self.v as usize;
@@ -271,7 +269,10 @@ impl<'a, M: DistanceMatrix> Cofacets<'a, M> {
                 self.simplex.get_diameter(),
                 reject_at,
                 cut_short,
-                // SAFETY: `start` is `w * size` with `w < size`, and `v < size`.
+                // SAFETY: `start` is `w * size` with `w < size`. `v` begins at
+                // `size - 1` and only falls. It is at least `k`, which is not
+                // negative: `has_next` has said so, and the loop above lowers
+                // both together.
                 starts
                     .iter()
                     .map(|&start| unsafe { *rows.get_unchecked(start + v) }),
@@ -287,14 +288,13 @@ impl<'a, M: DistanceMatrix> Cofacets<'a, M> {
         DiameterEntryT::new(cofacet_diameter, cofacet_index, coefficient)
     }
 
-    /// Calls `f(cofacet, new_vertex)` for every remaining cofacet whose
-    /// diameter is up to `threshold`, the one the enumerator was made with, in
-    /// the order `next` yields them, until `f` returns false. The enumerator
-    /// is used up afterwards.
+    /// Calls `f(cofacet, new_vertex)` for the remaining cofacets of diameter <=
+    /// `threshold`, in the order of `next`, until `f` returns false.
+    /// `threshold` must be the one given to `new`. The enumerator is not to be
+    /// used afterwards.
     ///
-    /// Where the matrix has its copy by rows the candidates are tested 64 at a
-    /// time (`accept_mask`), and an entry is built only for those the
-    /// threshold keeps. They, their order and their entries are the same.
+    /// With a copy by rows 64 candidates are tested at a time (`accept_mask`).
+    /// The calls are the same, bit for bit.
     #[inline(always)]
     pub fn for_each_under<F>(&mut self, threshold: ValueT, mut f: F)
     where

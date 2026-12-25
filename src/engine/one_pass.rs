@@ -1,10 +1,9 @@
 //! H1 in one pass over the edges, every column at once.
 //!
-//! The column reduction walks the filtration once per column. Here the edges
-//! are walked once, shortest first, and each edge carries a label: for every
-//! column still open, the coefficient of this edge in that column. At an edge
-//! `e` = (u, v) the triangles of that diameter are (e, x), and the open columns
-//! that meet (e, x) are those with a nonzero entry in
+//! The edges are walked once, shortest first, and each carries a label: for
+//! every column still open, the coefficient of this edge in that column. At an
+//! edge `e` = (u, v) the triangles of that diameter are (e, x), and the open
+//! columns that meet (e, x) are those with a nonzero entry in
 //!
 //!   label(v,u) + label(u,x) - label(v,x)
 //!
@@ -12,10 +11,15 @@
 //! any later one the column with the longest birth edge dies, and its multiple
 //! is subtracted from the others: one linear map applied to the labels. These
 //! are the additions of the column reduction, met in the same order with the
-//! same factors, so pivots, bars and cocycles are the same.
+//! same factors, so pivots, bars and cocycles are the same (docs/METHOD.md).
 //!
 //! Equal labels share one record, so most triangles are settled by comparing
 //! two integers, and an edge whose ends carry no label is passed over.
+//!
+//! Up to dimension 2 the walk is `run_by_links` in `stars`, which uses the
+//! labels, the rows and the groups of equal length from here. `run` does
+//! dimension 1 alone, when the columns do the dimensions above it: they need
+//! every pivot of dimension 1.
 
 use super::reduction::MatrixReducer;
 use super::Progress;
@@ -30,16 +34,21 @@ use std::time::Instant;
 /// Terms (column, coefficient), latest born column first.
 pub(super) type Terms = Rc<[(u32, u8)]>;
 
-/// Multiple of a record: id << 7 | factor. 0 is the zero label.
+/// Multiple of a record: `id << 7 | factor`. 0 is the zero label. docs/adr/0003
+/// has the reasons.
 pub(super) type Code = u32;
 const MAX_IDS: usize = 1 << 25;
 
-/// Classes of equal length up to this size are checked for a shared triangle.
+/// Groups of up to this many edges of equal length are checked for a shared
+/// triangle (docs/adr/0002).
 pub(super) const SMALL_CLASS: usize = 32;
-/// The label table takes 4 n^2 bytes of address space; only the parts that
-/// labelled edges touch are ever backed by memory.
+/// Most points the pass takes. `one_pass` needs 4 n^2 bytes of address space
+/// for its table of labels; only the parts that labelled edges touch are ever
+/// backed by memory. `compute_by_links` has no such table and keeps the limit
+/// all the same (docs/adr/0003).
 const MAX_POINTS: usize = 1 << 15;
-/// Most triangles listed at once for one class of equal length.
+/// Most triangles, or tetrahedra, listed at once for edges of one length
+/// (docs/adr/0002).
 pub(super) const MAX_LISTED: usize = 1 << 25;
 
 #[inline(always)]
@@ -78,7 +87,6 @@ pub(super) struct Labels<E> {
     pub(super) now: Vec<Code>,
     /// Its terms, as long as it is itself.
     pub(super) terms: Vec<Terms>,
-    /// No terms.
     none: Terms,
     /// Records by terms scaled to leading coefficient 1.
     by_terms: FxHashMap<Terms, u32>,
@@ -236,7 +244,8 @@ impl<E: Copy> Labels<E> {
         out
     }
 
-    /// Column gone.0[0] dies: L becomes L - L[column] * gone for every record.
+    /// Column c = `gone[0].0` dies: with `gone` scaled to coefficient 1 at c,
+    /// every label L becomes `L - L[c] * gone`.
     pub(super) fn close(&mut self, gone: &[(u32, u8)]) {
         let p = self.p;
         let gone = self.scaled(gone);
@@ -306,10 +315,11 @@ impl<E: Copy> Labels<E> {
     }
 }
 
-/// Bit i set where a[i] != b[i], over 64 entries.
+/// Bit i set where `a[i] != b[i]`, over 64 entries.
 #[inline(always)]
 fn differ64(a: &[Code], b: &[Code]) -> u64 {
     let (a, b) = (&a[..64], &b[..64]);
+    // SAFETY: both slices hold 64 entries, and SSE2 is part of every x86_64.
     #[cfg(target_arch = "x86_64")]
     unsafe {
         use std::arch::x86_64::*;
@@ -332,8 +342,8 @@ fn differ64(a: &[Code], b: &[Code]) -> u64 {
     }
 }
 
-/// Numbers for some pairs of points, whichever comes first. 0 stands for none.
-/// Open addressing, at most half full.
+/// A hash map from pairs of different points, in either order, to numbers; 0
+/// stands for none. Open addressing, at most half full.
 pub(super) struct Pairs {
     slots: Vec<(u32, u32)>,
     used: usize,
@@ -565,6 +575,8 @@ impl Rows {
     }
 }
 
+/// An edge of the group at hand. A `class` in this file and in `stars` is a
+/// group of edges of equal length, not a class of cohomology.
 #[derive(Clone, Copy)]
 pub(super) struct ClassEdge {
     pub(super) u: usize,
@@ -574,7 +586,8 @@ pub(super) struct ClassEdge {
     pub(super) tree: bool,
 }
 
-/// Something that happens at a triangle, in filtration order.
+/// A triangle (e, x) at which the edge e gets its label or a column may die.
+/// `separate` takes them in filtration order.
 pub(super) struct Event {
     triangle: IndexT,
     edge: usize,
@@ -589,14 +602,20 @@ struct Bar {
     cocycle: Vec<(u32, u8)>,
 }
 
-/// How many bars, open columns and labels a run went through.
+/// Counters, printed when ASAPH_STATS is set.
 #[derive(Default, Debug)]
 pub struct Counts {
+    /// Edges walked.
     pub walked: u64,
+    /// Edges that got a label other than 0.
     pub labelled: u64,
+    /// Edges whose triangles `scan` went through.
     pub scanned: u64,
+    /// Columns that died.
     pub closed: u64,
+    /// Groups of edges of equal length taken by `together`.
     pub classes: u64,
+    /// Label records.
     pub ids: usize,
 }
 
@@ -614,12 +633,15 @@ pub(super) struct Walk<'a> {
     ratio: f32,
     all_pivots: bool,
     cocycles: bool,
-    /// How many triangles `together` may still list. For H1 as many as cost
-    /// about the same as the columns.
+    /// How many triangles `together` may still list before the pass gives up
+    /// (docs/adr/0002).
     pub(super) budget: usize,
     pub(super) rows: Rows,
     pub(super) labels: Labels<u32>,
-    /// Birth edge and place in `columns` of every column opened.
+    /// For every column its birth edge, by rank, and where its bar goes: its
+    /// place in `columns` or, in `run_by_links`, among all edges, longest
+    /// first. None if the edge is not in `columns`: it is paired at its own
+    /// length, and the column gives no bar.
     opened: Vec<(u32, Option<usize>)>,
     open: usize,
     pub(super) out: Outcome,
@@ -668,8 +690,10 @@ impl Walk<'_> {
         self.labels.sub(b, a)
     }
 
-    /// Triangles (e, x) whose sum is nonzero once e has label `own`, the first
-    /// of each kind.
+    /// Adds to `events` the triangles (e, x) at which a column may die once e
+    /// has label `own`: those where own + label(u, x) - label(v, x) is not 0.
+    /// Of several with the same two labels only the one with the largest x:
+    /// what dies there makes the sum 0 at the others.
     fn scan(&mut self, k: usize, e: &ClassEdge, own: Code, events: &mut Vec<Event>) {
         let (u, v, words) = (e.u, e.v, self.rows.words);
         self.out.counts.scanned += 1;
@@ -814,7 +838,10 @@ impl Walk<'_> {
         }
     }
 
-    /// Edges of one length that share no triangle.
+    /// H1 at edges of one length of which no two are in one triangle. An edge
+    /// that closes a loop without a triangle opens a column; the first triangle
+    /// of any other edge fixes its label, and at the later ones columns may
+    /// die. All this in filtration order.
     pub(super) fn separate(&mut self, class: &[ClassEdge], events: &mut Vec<Event>) -> Option<()> {
         let death = self.edges[class[0].rank as usize].get_diameter();
         for e in class {
@@ -1014,10 +1041,15 @@ impl Walk<'_> {
     }
 }
 
-/// Can one pass take these edges? Ordered finite lengths and no class of equal length too large to
-/// list its triangles. Over all classes the listing may grow with the input: up to a sixteenth of
-/// the edges may sit in large classes. If so: the sum over the edges of how many there are of the
-/// same length.
+/// Whether one pass can take these edges. If so, the sum over the edges of how
+/// many there are of the same length, for `CROWDED`.
+///
+/// None if there is no edge, if the prime is above 127, if there are fewer than
+/// 3 or more than MAX_POINTS points, if a length is infinite or smaller than
+/// the one before it, or if groups of more than SMALL_CLASS edges could bring
+/// too many triangles, counted as edges times n: one group more than
+/// MAX_LISTED, or all of them together more than both 16 * MAX_LISTED and
+/// `edges.len() / 16 * n`.
 pub(super) fn applies(edges: &[ShortEdge], n: usize, modulus: CoefficientT) -> Option<usize> {
     if !(2..=127).contains(&modulus) || !(3..=MAX_POINTS).contains(&n) {
         return None;
