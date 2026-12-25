@@ -183,9 +183,12 @@ dimension 1 at 12,000 points (informal: the medians of three trials, the last on
 of this build, the builds in turns, other programs running). `cargo test` and
 `pytest` pass.
 
-Not checked: the engine has not been run on an Apple processor. The path that it
-takes there was tried on the timing machine, on 47,397 random inputs and in 126
-runs on 63 other matrices, without a difference.
+On an Apple processor the tests pass too, on a machine of GitHub, for every push to
+`main`. The first run there found a fault that Intel processors do not show: with a
+threshold of exactly -0.0 a sparse matrix gave wrong bars (repaired on 2026-12-25,
+docs/adr/0009). The path that the engine takes on these processors was also
+compared on the timing machine, on 47,397 random inputs and in 126 runs on 63
+other matrices, without a difference. Not checked: how fast the engine is there.
 
 ## Build
 
