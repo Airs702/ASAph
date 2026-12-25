@@ -2,7 +2,7 @@
 
 use asaph::{rips_dense, DenseDistanceMatrix, Options, RipsResults};
 use std::fs::File;
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufWriter, Read, Seek, Write};
 use std::process::ExitCode;
 use std::str::FromStr;
 use std::time::Instant;
@@ -65,19 +65,29 @@ fn read(name: &str) -> Result<Vec<f32>, String> {
     let failed = |e: std::io::Error| format!("{name}: {e}");
     let mut file = File::open(name).map_err(failed)?;
     let metadata = file.metadata().map_err(failed)?;
-    if !metadata.is_file() {
-        // a pipe or a device, of which the length is not known
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes).map_err(failed)?;
-        if bytes.len() % 4 != 0 {
-            return Err(format!("{name} is not a whole number of float32"));
+    if !metadata.is_file() || metadata.len() == 0 {
+        // A pipe, a device or a file of the system that does not tell its
+        // length: in pieces, so that the matrix is not held twice.
+        const PIECE: u64 = 1 << 20;
+        let mut lengths = Vec::new();
+        let mut piece = Vec::with_capacity(PIECE as usize);
+        loop {
+            piece.clear();
+            let mut part = Read::by_ref(&mut file).take(PIECE);
+            part.read_to_end(&mut piece).map_err(failed)?;
+            if piece.is_empty() {
+                return Ok(lengths);
+            }
+            if piece.len() % 4 != 0 {
+                return Err(format!("{name} is not a whole number of float32"));
+            }
+            let words = piece.chunks_exact(4);
+            lengths.extend(words.map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
         }
-        let words = bytes.chunks_exact(4);
-        return Ok(words
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-            .collect());
     }
-    let bytes = metadata.len();
+    // On some systems /dev/stdin goes on where the file stands, not at its start.
+    let from = file.stream_position().map_err(failed)?;
+    let bytes = metadata.len().saturating_sub(from);
     if bytes % 4 != 0 {
         return Err(format!("{name} is not a whole number of float32"));
     }
@@ -90,7 +100,13 @@ fn read(name: &str) -> Result<Vec<f32>, String> {
     // float32 long and is not touched while the file is read into it.
     let block =
         unsafe { std::slice::from_raw_parts_mut(lengths.as_mut_ptr().cast::<u8>(), count * 4) };
-    read_into(&mut file, block, asaph::read_threads(count)).map_err(failed)?;
+    // several threads read from the start of the file
+    let threads = if from == 0 {
+        asaph::read_threads(count)
+    } else {
+        1
+    };
+    read_into(&mut file, block, threads).map_err(failed)?;
     #[cfg(target_endian = "big")]
     for d in &mut lengths {
         *d = f32::from_bits(d.to_bits().swap_bytes());

@@ -11,13 +11,18 @@ that ask are
 - the block of edges of a full matrix, before the scatter writes them
   (`ShortEdge::zeroed` in `src/types/edge.rs`), which is why that block is
   allocated without writing it;
-- the four rows of bits of the pass over the edges (`Rows::new` in
-  `src/engine/one_pass.rs`);
+- the three blocks with the rows of bits of the pass over the edges (`Rows::new`
+  in `src/engine/one_pass.rs`);
 - the block of lengths that `read` in `src/main.rs` makes for the file, before
   the file is read into it. `huge_pages` is public for this, the program not
   being a part of the library.
 
-Nothing changes but which pages back the block.
+Nothing changes but which pages back the block. The table of labels of the
+older walk, 4 n^2 bytes, does not ask: it counts on staying mostly untouched
+(comment at `MAX_POINTS` in `src/engine/one_pass.rs`), and a large page would back
+2 MiB for one label in it. That it would take more memory is by reading, not
+measured: where it was tried, with 5,000 points in dimension 3, the memory was the
+same (199 and 200 MB).
 
 ## Why
 
@@ -41,14 +46,14 @@ the build without it, dimension 1:
 In dimension 2, on 1,200 and 800 points, the two builds are within 2 % of each
 other: 0.980 to 1.003 on one thread, 0.958 to 1.014 on eight.
 
-The block of lengths was added on the same day. The read walks it once, on one
-thread whatever the number of threads: 288 MB at 12,000 points, which are
-70,307 pages of 4 KiB or 138 pages of 2 MiB. Two builds that differ only in
-the advice for the lengths, `asaph-hp7-prof` without it and `asaph-hp8-prof`
-with it (a6000-1, Intel Xeon W-2255, 2026-12-25, stage timers of instrumented
-builds, dimension 1, modulus 47, median of 3 runs, not the formal protocol,
-other programs not recorded). The stage `read` of the main program, in
-milliseconds:
+The block of lengths was added on the same day. The read walks it once, here on
+one thread whatever the number of threads (0018 came later): 288 MB at 12,000
+points, which are 70,307 pages of 4 KiB or 138 pages of 2 MiB. Two builds that
+differ only in the advice for the lengths, `asaph-hp7-prof` without it and
+`asaph-hp8-prof` with it (a6000-1, Intel Xeon W-2255, 2026-12-25, stage timers
+of instrumented builds, dimension 1, modulus 47, median of 3 runs, not the
+formal protocol, other programs not recorded). The stage `read` of the main
+program, in milliseconds:
 
 | Matrix | Points | 1 thread, cpu 2 | with the advice | 8 threads, cpus 0-7 | with the advice |
 |---|---|---|---|---|---|

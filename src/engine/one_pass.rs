@@ -460,11 +460,11 @@ impl Rows {
             label: vec![0; if table { n * words * 64 } else { 0 }],
             few: Pairs::new(),
         };
-        // huge pages behind the rows of bits (docs/adr/0014)
+        // Huge pages behind the rows of bits, not behind the table of labels,
+        // most of which is never touched (docs/adr/0014).
         crate::utils::huge_pages(&mut rows.near);
         crate::utils::huge_pages(&mut rows.labelled);
         crate::utils::huge_pages(&mut rows.marks);
-        crate::utils::huge_pages(&mut rows.label);
         rows
     }
 
@@ -1051,11 +1051,12 @@ impl Walk<'_> {
 /// MAX_LISTED, or all of them together more than both 16 * MAX_LISTED and
 /// `edges.len() / 16 * n`.
 pub(super) fn applies(edges: &[ShortEdge], n: usize, modulus: CoefficientT) -> Option<usize> {
-    let threads = crate::switches::prep_threads();
-    let many = threads > 1
-        && edges.len() >= crate::utils::PARALLEL_FROM
-        && !forced("ASAPH_APPLIES_SEQ").unwrap_or(false);
-    applies_on(edges, n, modulus, if many { threads } else { 1 })
+    let threads = if forced("ASAPH_APPLIES_SEQ").unwrap_or(false) {
+        1
+    } else {
+        crate::switches::prep_threads(edges.len())
+    };
+    applies_on(edges, n, modulus, threads)
 }
 
 /// `applies` with the number of threads that look at the edges, in blocks of
@@ -1072,12 +1073,15 @@ fn applies_on(
     }
     let most = (16 * MAX_LISTED).max(edges.len() / 16 * n);
     #[cfg(feature = "parallel")]
-    let parts: Vec<Groups> = {
+    let parts: Vec<Groups> = if threads > 1 {
         use rayon::prelude::*;
         edges
-            .par_chunks(edges.len().div_ceil(threads.max(1)))
+            .par_chunks(edges.len().div_ceil(threads))
             .map(|block| groups_of(block, n))
             .collect()
+    } else {
+        // Not through rayon: one block too would start the threads of its pool.
+        vec![groups_of(edges, n)]
     };
     #[cfg(not(feature = "parallel"))]
     let parts: Vec<Groups> = {

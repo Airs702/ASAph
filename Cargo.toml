@@ -28,7 +28,8 @@ rand = "0.8"
 
 [features]
 default = ["parallel"]
-# The column reduction uses threads; the pass over the edges is one thread.
+# Threads for the column reduction, and for sorting the edges of a large matrix.
+# The pass over the edges is one thread.
 parallel = ["dep:rayon"]
 # The Python module. `cargo test` needs no Python without it.
 python = ["dep:numpy", "dep:pyo3"]

@@ -11,6 +11,7 @@ pub use union_find::UnionFind;
 
 /// From this many lengths on, reading the lengths and sorting the edges may
 /// use more than one thread; below it they stay on one (docs/adr/0013).
+#[cfg(feature = "parallel")]
 pub(crate) const PARALLEL_FROM: usize = 1 << 22;
 
 /// Asks for huge pages behind `block`, where the system has them
@@ -20,7 +21,7 @@ pub(crate) const PARALLEL_FROM: usize = 1 << 22;
 pub fn huge_pages<T>(block: &mut [T]) {
     unsafe extern "C" {
         fn madvise(addr: *mut std::ffi::c_void, len: usize, advice: i32) -> i32;
-        fn sysconf(name: i32) -> i64;
+        fn sysconf(name: i32) -> std::ffi::c_long;
     }
     // the advice of `madvise` and the name of the page size on Linux
     const MADV_HUGEPAGE: i32 = 14;

@@ -301,8 +301,8 @@ impl ShortEdge {
             }
         }
         for k in 0..pieces {
-            for i in 0..fill[k] as usize {
-                edges.write_bits(own[k], lines[k][i]);
+            for &bits in &lines[k][..fill[k] as usize] {
+                edges.write_bits(own[k], bits);
                 own[k] += 1;
             }
         }
@@ -319,10 +319,11 @@ impl ShortEdge {
     }
 
     /// One piece, sorted by the bits of its lengths that the pieces leave out,
-    /// up to 11 at a time. `other` and `counts` are scratch.
+    /// up to 11 at a time. `other` and `counts` are scratch; `other` grows to
+    /// the length of the piece.
     fn sort_piece(
         piece: &mut [Self],
-        other: &mut [Self],
+        other: &mut Vec<Self>,
         counts: &mut [u32],
         low: i32,
         width: u32,
@@ -337,6 +338,9 @@ impl ShortEdge {
             for i in 0..digits {
                 counts[(i as usize) << width | Self::digit(e, low, width, i)] += 1;
             }
+        }
+        if other.len() < piece.len() {
+            other.resize(piece.len(), Self::new(0.0, 1, 0));
         }
         let other = &mut other[..piece.len()];
         let (mut a, mut b) = (&mut *piece, &mut *other);
@@ -384,16 +388,8 @@ impl ShortEdge {
     /// equal lengths stay by falling index. Other ways that were tried:
     /// docs/adr/0011.
     pub fn sorted_from(lengths: &[ValueT], threshold: ValueT) -> Vec<Self> {
-        let threads = crate::switches::prep_threads();
-        Self::sorted_from_on(
-            lengths,
-            threshold,
-            if lengths.len() < crate::utils::PARALLEL_FROM {
-                1
-            } else {
-                threads
-            },
-        )
+        let threads = crate::switches::prep_threads(lengths.len());
+        Self::sorted_from_on(lengths, threshold, threads)
     }
 
     /// `sorted_from` with the number of threads that read the lengths, scatter
@@ -453,9 +449,12 @@ impl ShortEdge {
             )
         });
         // Where the edges of a range go: the pieces in turn, the ranges in turn
-        // within a piece, and one place more for every length that is left out.
+        // within a piece, and behind all of them one place for the lengths that
+        // the range leaves out. These places are SPARE edges apart, or the
+        // threads would write to the same line of the cache all the time.
+        const SPARE: usize = 16;
         let nothing = Self::new(0.0, 1, 0);
-        let mut edges = Self::zeroed(count + ranges.len());
+        let mut edges = Self::zeroed(count + SPARE * (ranges.len() + 1));
         let mut starts: Vec<usize> = Vec::with_capacity(pieces + 1);
         let mut sum = 0;
         for k in 0..pieces {
@@ -467,7 +466,7 @@ impl ShortEdge {
         let mut running = starts[..pieces].to_vec();
         for (index, here) in counts.iter().enumerate() {
             let mut own: Vec<u32> = running.iter().map(|&at| at as u32).collect();
-            own.push((count + index) as u32);
+            own.push((count + SPARE * (index + 1)) as u32);
             offsets.push(own);
             for (at, &n) in running.iter_mut().zip(&here[..pieces]) {
                 *at += n as usize;
@@ -481,7 +480,7 @@ impl ShortEdge {
         // multiple of 8 bytes (docs/adr/0020).
         #[cfg(target_arch = "x86_64")]
         let lines = threads >= STREAM_FROM
-            && edges_at.0 as usize % 8 == 0
+            && (edges_at.0 as usize).is_multiple_of(8)
             && !crate::switches::forced("ASAPH_SCATTER_PLAIN").unwrap_or(false);
         #[cfg(not(target_arch = "x86_64"))]
         let lines = false;
@@ -516,20 +515,19 @@ impl ShortEdge {
                 parts.push(piece);
                 rest = tail;
             }
-            let scratch = || {
-                (
-                    vec![nothing; largest],
-                    vec![0u32; (digits as usize) << width],
-                )
-            };
+            let counts = || vec![0u32; (digits as usize) << width];
+            // One job sorts all pieces, or many jobs sort some of them each.
+            // A job of many starts without scratch: if nearly all edges lie in
+            // one piece, only the job that sorts it needs much.
             #[cfg(feature = "parallel")]
             let sorted = if threads > 1 {
                 use rayon::prelude::*;
-                parts
-                    .par_iter_mut()
-                    .for_each_init(scratch, |(other, counts), piece| {
-                        Self::sort_piece(piece, &mut other[..], &mut counts[..], low, width, digits)
-                    });
+                parts.par_iter_mut().for_each_init(
+                    || (Vec::new(), counts()),
+                    |(other, counts), piece| {
+                        Self::sort_piece(piece, other, counts, low, width, digits)
+                    },
+                );
                 true
             } else {
                 false
@@ -537,9 +535,9 @@ impl ShortEdge {
             #[cfg(not(feature = "parallel"))]
             let sorted = false;
             if !sorted {
-                let (mut other, mut counts) = scratch();
+                let (mut other, mut counts) = (vec![nothing; largest], counts());
                 for piece in parts {
-                    Self::sort_piece(piece, &mut other[..], &mut counts[..], low, width, digits);
+                    Self::sort_piece(piece, &mut other, &mut counts, low, width, digits);
                 }
             }
         }

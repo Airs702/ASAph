@@ -1,6 +1,7 @@
 """Calls from several threads and processes, and the reports on progress."""
 
 import multiprocessing
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -38,13 +39,40 @@ def test_calls_at_the_same_time(form, columns, monkeypatch):
     assert got == want * 2
 
 
+def allow_no_threads():
+    import resource
+
+    resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="fork is only safe with NumPy on Linux")
-def test_forked_children_do_not_hang(monkeypatch):
+@pytest.mark.parametrize("prepare", [None, allow_no_threads])
+def test_forked_children_do_not_hang(prepare, monkeypatch):
     monkeypatch.setenv(COLUMNS, "0")
     d = KINDS["sphere"](200, np.random.default_rng(22))
     want = compute(d)  # starts the threads of this process
-    with multiprocessing.get_context("fork").Pool(2) as pool:
+    with multiprocessing.get_context("fork").Pool(2, prepare) as pool:
         assert pool.map_async(compute, [d] * 4).get(timeout=60) == [want] * 4
+
+
+ONE_PASS = """
+import numpy as np
+from asaph import ripser
+
+def threads():
+    return next(line for line in open("/proc/self/status") if line.startswith("Threads"))
+
+d = np.abs(np.subtract.outer(*[np.random.default_rng(27).random(60)] * 2))
+before = threads()
+ripser(d, maxdim=2, distance_matrix=True)
+assert threads() == before, (before, threads())
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_one_pass_starts_no_threads(monkeypatch):
+    monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
+    subprocess.run([sys.executable, "-c", ONE_PASS], check=True)
 
 
 @pytest.mark.parametrize("columns", [False, True])

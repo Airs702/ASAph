@@ -34,6 +34,29 @@ Ordinary stores do not get faster with more threads. The lines are slower than
 they are on one and on two threads, and faster from four on: that is why
 `STREAM_FROM` is 4.
 
+Two things differ in this table. With ordinary stores a length above the
+threshold is written too, to a spare place of its range, and the spare places of
+all ranges lay in one or two cache lines, which the threads took from one another;
+the lines skip such lengths. The spare places now lie 16 edges apart. Whole runs
+after that, on another machine (the one of
+[benchmarks/README.md](../../benchmarks/README.md), an Intel Xeon Gold 6348,
+2026-12-25, dimension 1, medians of 5 runs in turns, informal, other programs
+running), in milliseconds:
+
+| Matrix | Stores | 1 thread | 2 | 4 | 8 |
+|---|---|---|---|---|---|
+| g4000 | ordinary, spare places side by side | 432 | 384 | 355 | 362 |
+| g4000 | ordinary, spare places apart | 424 | 377 | 349 | 349 |
+| g4000 | lines from 4 threads on | 431 | 368 | 350 | 358 |
+| g12000 | ordinary, spare places side by side | 3,032 | 2,282 | 2,275 | 2,274 |
+| g12000 | ordinary, spare places apart | 2,977 | 2,358 | 2,173 | 2,140 |
+| g12000 | lines from 4 threads on | 2,990 | 2,382 | 2,130 | 2,168 |
+
+There the lines gain nothing over ordinary stores that lie apart, within the
+noise of these runs: on one and on two threads all rows do the same, and differ
+by up to 4 %. The first table was not taken again on its machine, so whether the
+lines still pay there is open.
+
 Whole runs of the build of this repository, ten threads against ten threads
 with `ASAPH_SCATTER_PLAIN=1`, three runs each (2026-12-25, a6000-1, not the
 formal protocol, other programs not recorded): g12000 1,150.2 to 1,183.2 ms

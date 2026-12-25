@@ -35,24 +35,30 @@ pub(crate) fn stats() -> bool {
     std::env::var_os("ASAPH_STATS").is_some()
 }
 
-/// How many threads reading the lengths and sorting the edges may use: what
-/// `RAYON_NUM_THREADS` asks for above one, and one when it does not ask for
-/// more. The pass over the edges itself stays on one thread.
-pub(crate) fn prep_threads() -> usize {
-    number("RAYON_NUM_THREADS").filter(|&n| n > 1).unwrap_or(1)
+/// How many threads may share the work on this many lengths or edges before the
+/// pass over the edges: one below `PARALLEL_FROM` of them, else as many as
+/// `RAYON_NUM_THREADS` asks for, if that is more than one and the pool of the
+/// process has them. The pass itself stays on one thread.
+pub(crate) fn prep_threads(items: usize) -> usize {
+    // The size of the pool comes last: asking for it starts the threads.
+    #[cfg(feature = "parallel")]
+    if items >= crate::utils::PARALLEL_FROM {
+        if let Some(wanted) = number("RAYON_NUM_THREADS").filter(|&n| n > 1) {
+            return wanted.min(rayon::current_num_threads());
+        }
+    }
+    #[cfg(not(feature = "parallel"))]
+    let _ = items;
+    1
 }
 
 /// The most threads that read a file of lengths (docs/adr/0018).
 const READ_THREADS_MAX: usize = 8;
 
 /// How many threads may read a file of `lengths` lengths: what `prep_threads`
-/// gives, at most `READ_THREADS_MAX`, and one below `PARALLEL_FROM`
-/// (docs/adr/0018).
+/// gives, at most `READ_THREADS_MAX` (docs/adr/0018).
 pub fn read_threads(lengths: usize) -> usize {
-    if lengths < crate::utils::PARALLEL_FROM {
-        return 1;
-    }
-    prep_threads().min(READ_THREADS_MAX)
+    prep_threads(lengths).min(READ_THREADS_MAX)
 }
 
 #[cfg(test)]

@@ -259,9 +259,10 @@ add up exactly.
   samples. Another 73 ms go into a check before it: ASAph goes once through the
   sorted list to look for equal lengths, and PCPH does nothing like it. All the
   rest, reading, listing and sorting, takes no longer than in PCPH, 439 against
-  464 ms. How much of the 73 ms could be saved has not been tried. The wide
-  registers and the fetching ahead are not to blame: without them ASAph is no
-  faster.
+  464 ms. Since then several threads can share those 73 ms
+  ([0017](adr/0017-threads-for-the-groups-of-equal-length.md)); on one thread
+  nothing has been tried. The wide registers and the fetching ahead are not to
+  blame: without them ASAph is no faster.
 
 ## How this was measured
 

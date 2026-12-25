@@ -16,6 +16,8 @@ Decided 2026-12-25.
   its edges into places of its own; the pieces are then sorted one by one on
   the threads. The places of two ranges never meet and the sort is stable, so
   what comes out is the same for any number of threads.
+- A job that sorts pieces starts without a scratch, and its scratch grows with
+  the longest piece that it meets.
 
 ## Why
 
@@ -68,6 +70,12 @@ and sphere 800 in dimension 1 1.092.
   and 289, 305, 345 and 377 ms on eight; for cloud 8000 324, 333, 342 and 348
   ms on one thread and 123, 125, 142 and 158 ms on eight (a6000-2, 2026-12-25,
   instrumented builds, medians of 3 runs). More than 2^11 pieces were not tried.
+- **A scratch as long as the longest piece for every job.** Bad where one piece
+  holds nearly all edges: with 8,000 points, one length 0 and all others between
+  1 and 1.06, a run in dimension 0 on eight threads took 21.1 s and 2.0 GB, now
+  0.9 s and 0.63 GB; one thread for all, as before this record, 1.1 s and 0.63 GB
+  (the machine of [benchmarks/README.md](../../benchmarks/README.md),
+  2026-12-25, medians of 3 runs, informal, other programs running).
 - **A pool of its own for every call** and **sorting the pieces in groups fixed
   per thread** were not measured apart.
 

@@ -104,15 +104,23 @@ fn to_python(py: Python<'_>, results: RipsResults) -> PyResult<Bound<'_, PyDict>
 /// Run `job` without the interpreter lock.
 ///
 /// A forked child inherits the state of rayon's global pool but not its
-/// threads, and would wait for them forever. It gets a pool of its own.
+/// threads, and would wait for them forever. It gets a pool of its own, of one
+/// thread if the system gives it no more.
 fn compute(
     py: Python<'_>,
     job: impl FnOnce() -> Result<RipsResults, String> + Send,
 ) -> PyResult<Bound<'_, PyDict>> {
     let results = py.detach(|| {
         #[cfg(feature = "parallel")]
-        if let Some(pool) = pool_after_fork() {
-            return pool.install(job);
+        match pool_after_fork() {
+            Ok(None) => {}
+            Ok(Some(pool)) => return pool.install(job),
+            Err(_) => {
+                let alone = rayon::ThreadPoolBuilder::new().num_threads(1);
+                // An error means that an earlier call has done it: this thread
+                // stays the pool of all that it calls.
+                let _ = alone.use_current_thread().build().map(std::mem::forget);
+            }
         }
         job()
     });
@@ -123,19 +131,19 @@ fn compute(
 static FIRST_PROCESS: OnceLock<u32> = OnceLock::new();
 
 #[cfg(feature = "parallel")]
-fn pool_after_fork() -> Option<Arc<rayon::ThreadPool>> {
+fn pool_after_fork() -> Result<Option<Arc<rayon::ThreadPool>>, rayon::ThreadPoolBuildError> {
     static POOL: Mutex<Option<(u32, Arc<rayon::ThreadPool>)>> = Mutex::new(None);
     let me = std::process::id();
     if *FIRST_PROCESS.get_or_init(|| me) == me {
-        return None;
+        return Ok(None);
     }
     let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
     if pool.as_ref().map(|p| p.0) != Some(me) {
         // The pool of a parent has no threads here either: never drop it.
         std::mem::forget(pool.take());
-        *pool = Some((me, Arc::new(rayon::ThreadPoolBuilder::new().build().ok()?)));
+        *pool = Some((me, Arc::new(rayon::ThreadPoolBuilder::new().build()?)));
     }
-    pool.as_ref().map(|p| p.1.clone())
+    Ok(pool.as_ref().map(|p| p.1.clone()))
 }
 
 /// From a square matrix, of which the upper triangle is read.

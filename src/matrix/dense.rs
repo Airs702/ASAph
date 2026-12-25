@@ -41,8 +41,8 @@ fn not_a_number(index: usize) -> String {
 }
 
 /// One walk over the lengths for the three things to know about them: whether
-/// one is NaN, -0.0 turned into 0.0, and whether one is negative. On `threads`
-/// threads from `PARALLEL_FROM` lengths on (docs/adr/0019).
+/// one is NaN, -0.0 turned into 0.0, and whether one is negative
+/// (docs/adr/0019).
 fn cleaned(distances: &mut [f32], threads: usize) -> (bool, bool) {
     let walk = |block: &mut [f32]| {
         let (mut nan, mut negative) = (false, false);
@@ -54,7 +54,7 @@ fn cleaned(distances: &mut [f32], threads: usize) -> (bool, bool) {
         (nan, negative)
     };
     #[cfg(feature = "parallel")]
-    if threads > 1 && distances.len() >= crate::utils::PARALLEL_FROM {
+    if threads > 1 {
         use rayon::prelude::*;
         return distances
             .par_chunks_mut(1 << 16)
@@ -75,7 +75,8 @@ impl DenseDistanceMatrix {
         // there is one, and then nothing else does. Without a negative length
         // the shortest is the zero the smallest starts as, so the smallest
         // itself is looked for only when there is one.
-        let (nan, negative) = cleaned(&mut distances, crate::switches::prep_threads());
+        let threads = crate::switches::prep_threads(distances.len());
+        let (nan, negative) = cleaned(&mut distances, threads);
         if nan {
             let first = distances
                 .iter()

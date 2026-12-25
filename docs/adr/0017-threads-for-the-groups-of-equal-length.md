@@ -14,7 +14,12 @@ Decided 2026-12-25.
   to. The blocks are then put together in the order of the edges, where the
   groups that reach from one block into the next are closed.
 - What comes out is the same for any number of threads: with one thread the
-  whole list is one block.
+  whole list is one block. That block does not go through rayon, which would
+  start the pool of the process for it, a thread for every processor. Tried by
+  mistake, it took 3.8 ms more in every run (4.85 against 1.05 ms from start to
+  exit, 50 points, medians of 150 runs on the machine of
+  [benchmarks/README.md](../../benchmarks/README.md), informal), and the program
+  stopped where the system allowed no more threads.
 - `ASAPH_APPLIES_SEQ=1` lets the two routes be compared in one build (0012);
   the whole runs below were taken with it.
 

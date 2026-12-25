@@ -14,6 +14,10 @@ New since 0.12.0:
 - In the column reduction: long columns are finished without a queue of all
   their cofacets (`sweep.rs`), columns that are paired at once are not stored
   (`apparent.rs`), and the queue is split by length.
+- Reading, cleaning and sorting the lengths takes fewer walks over the memory.
+  From 2,897 points on it is shared among threads if `RAYON_NUM_THREADS` asks for
+  more than one. On Linux the engine asks for large pages. By Sichao He;
+  docs/adr/0013 to 0020.
 - Coefficients modulo the primes from 191 to 251 no longer overflow; larger
   moduli are refused.
 - Negative lengths and pairs with two lengths are refused; -0.0 and rounding

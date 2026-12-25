@@ -6,6 +6,7 @@
 use super::{apparent, ColumnAssembler, MatrixReducer, Progress};
 use crate::matrix::cofacets::MAX_VERTICES;
 use crate::matrix::{DenseDistanceMatrix, DistanceMatrix, SparseDistanceMatrix};
+use crate::switches::prep_threads;
 use crate::types::{
     CoefficientT, DiameterIndexT, IndexT, PersistencePair, RipsResults, ShortEdge, ValueT,
 };
@@ -62,16 +63,6 @@ fn checked_options(o: &Options) -> Result<CoefficientT, String> {
 /// The largest finite length (minus infinity if there is none), whether one is
 /// not finite, how many are up to the threshold, and how many are zero.
 fn scan_lengths(lengths: &[f32], threshold: f32, threads: usize) -> (f32, bool, usize, usize) {
-    let threads = if lengths.len() < crate::utils::PARALLEL_FROM {
-        1
-    } else {
-        threads
-    };
-    scan_lengths_on(lengths, threshold, threads)
-}
-
-/// `scan_lengths` with the number of threads given.
-fn scan_lengths_on(lengths: &[f32], threshold: f32, threads: usize) -> (f32, bool, usize, usize) {
     let block = |block: &[f32]| {
         // 32-bit integers only, so that the compiler vectorizes the loop.
         // Without the sign bit, the bits of a float are ordered like its
@@ -125,8 +116,9 @@ pub fn rips_dense(dist: DenseDistanceMatrix, options: Options) -> Result<RipsRes
         // to have the next larger number
         finite => finite + 0.0,
     };
+    let lengths = dist.distances();
     let (max_finite, has_non_finite, num_edges, zeros) =
-        scan_lengths(dist.distances(), threshold, crate::switches::prep_threads());
+        scan_lengths(lengths, threshold, prep_threads(lengths.len()));
     // From dimension 1 on, points that lie on one another are taken once if
     // only bars are wanted (docs/METHOD.md, "Copies of a point"). They are
     // looked for if more than n pairs are at distance zero: in a fuzzy
@@ -545,7 +537,7 @@ mod sparse_representation_tests {
                     );
                     for threads in [1, 3] {
                         assert_eq!(
-                            super::scan_lengths_on(&lengths, threshold, threads),
+                            super::scan_lengths(&lengths, threshold, threads),
                             plain,
                             "n {n} kind {kind} {threshold} threads {threads}"
                         );

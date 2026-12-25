@@ -35,6 +35,8 @@ mod utils;
 
 pub use engine::{rips_dense, rips_sparse, Options, Progress};
 pub use matrix::DenseDistanceMatrix;
+#[doc(hidden)]
 pub use switches::read_threads;
 pub use types::{PersistencePair, RipsResults};
+#[doc(hidden)]
 pub use utils::huge_pages;

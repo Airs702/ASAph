@@ -5,9 +5,13 @@ Decided 2026-12-25.
 ## Decision
 
 `read` in `src/main.rs` takes the length of the file, makes a `Vec<f32>` of
-that many zeros and reads the bytes of the file into it with `read_exact`. The
-vector is the one the matrix keeps. A file whose length is not known (a pipe,
-a device) is read to the end and turned into float32 by hand.
+that many zeros and reads the bytes of the file into it with `read_exact`, or
+on several threads ([0018](0018-the-file-is-read-on-several-threads.md)). The
+vector is the one the matrix keeps. If the length is not known (a pipe, a
+device, a file of `/proc`, which says 0), the file is read in pieces of 1 MiB,
+as every file was before, so that the matrix is not held twice. On macOS and the
+BSDs `/dev/stdin` can stand in the middle of its file; the reading then goes on
+from there, on one thread.
 
 ## Why
 
