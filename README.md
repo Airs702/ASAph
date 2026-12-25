@@ -45,35 +45,34 @@ part, ❌ no. The last two rows say how many times as long as ASAph each takes.
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Cocycles of the bars | ✅ | ❌ | ❌ | 🟡<sup>1</sup> | ❌ | ✅ | ❌ | ❌ |
 | Cycles of the bars | ❌ | 🟡<sup>1</sup> | ❌ | 🟡<sup>1</sup> | ❌ | ❌ | ❌ | 🟡<sup>2</sup> |
-| Modulo odd primes | ✅<br>≤&nbsp;251 | ❌ | ❌ | ✅<br>≤&nbsp;32,749 | ❌ | ✅<br>≤&nbsp;251 | ✅<br>≤&nbsp;127 | ✅<br>≤&nbsp;65,521 |
+| Modulo a prime p > 2 | ✅<br>≤&nbsp;251 | ❌<br>only&nbsp;2 | ❌<br>only&nbsp;2 | ✅<br>≤&nbsp;32,749 | ❌<br>only&nbsp;2 | ✅<br>≤&nbsp;251 | ✅<br>≤&nbsp;127 | ✅<br>≤&nbsp;65,521 |
 | Dimension 3 and up | ✅<br>≤&nbsp;15 | ✅ | ✅<br>≤&nbsp;6 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Points, any metric | ✅ | 🟡<sup>3</sup> | 🟡<sup>3</sup> | ✅ | 🟡<sup>3</sup> | ✅ | ✅ | 🟡<sup>2</sup> |
 | Sparse matrices | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ |
-| Python | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Command line | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ |
-| Package on PyPI | ❌<sup>4</sup> | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Library | ✅<br>Rust | ✅<br>C++ | ❌ | ✅<br>Rust | ✅<br>C++ | ✅<br>C++ | 🟡<sup>5</sup> | ✅<br>C++ |
-| Several threads | 🟡<sup>6</sup> | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | 🟡<sup>7</sup> |
-| Other filtrations | ❌ | 🟡<sup>8</sup> | ❌ | ✅ | ❌ | 🟡<sup>9</sup> | 🟡<sup>8</sup> | ✅ |
 | Time, dimension&nbsp;2 | **1** | 2.9 | 6.2 | ≈&nbsp;20 | 395 | 1,370 | 146 | 961 |
 | Time, dimension&nbsp;1 | **1** | 1.2 | 1.3 | ≈&nbsp;4 | 4.4 | 37 | 44 | 31 |
 
-<sup>1</sup> in dimension 1 only; <sup>2</sup> in C++, not in Python; <sup>3</sup> Euclidean only; other metrics through a matrix of distances; <sup>4</sup> not yet; <sup>5</sup> a C++ header without documentation; <sup>6</sup> to read, to sort and to look for the columns; one reduces them; <sup>7</sup> several matrices side by side; <sup>8</sup> weighted Rips; <sup>9</sup> images, in dimension 0.
+<sup>1</sup> in dimension 1 only; <sup>2</sup> in C++, not in Python; <sup>3</sup> Euclidean only; other metrics through a matrix of distances.
 
 PCPH and ripser-forest come nearest in time; they give bars modulo 2 and no
-cocycles. ripser.py gives a cocycle for every bar and takes odd primes; in
+cocycles. ripser.py gives a cocycle for every bar and takes larger primes; in
 dimension 2 it needs over a thousand times as long. ASAph was written to have
-both. What it does not have: representative cycles, the simplices at which a bar
+both. The prime matters for cocycles: modulo 2 a step forwards along a loop and a
+step backwards are the same, so coordinates on the loop are taken from a cocycle
+modulo a larger prime, such as 47.
+
+What ASAph does not have: representative cycles, the simplices at which a bar
 begins and ends, other filtrations, a reduction on several threads, an
 approximation for many points, and like the seven beside it, a GPU. The general
 library among them is GUDHI.
 
 The versions are those of 25 December 2026.
 [docs/OTHER_PROGRAMS.md](docs/OTHER_PROGRAMS.md) says for every mark where it was
-seen, has Ripser and Ripser++ too (the second runs on a GPU), and names what these
-programs do that no row asks for. The times are medians of the ratios on the
-matrices of [the timing](#how-fast-it-is), giotto-ph with 16 threads, the others
-with one; those of holos are informal.
+seen. It has more rows, on interfaces, packages, threads and other filtrations, has
+Ripser and Ripser++ too (the second runs on a GPU), and names what these programs
+do that no row asks for. The times are medians of the ratios on the matrices of
+[the timing](#how-fast-it-is), giotto-ph with 16 threads, the others with one;
+those of holos are informal.
 
 ## How fast it is
 

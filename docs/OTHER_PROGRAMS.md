@@ -11,8 +11,8 @@ without its diagonals. Two AI assistants did this one after the other, the secon
 with the task to refute the first. If a mark is wrong or out of date, please say
 so.
 
-The front page shows eight of the ten programs and leaves out two rows, births and
-GPU. What the rows ask for:
+The front page shows eight of the ten programs, the first six rows and the times.
+What the rows ask for:
 
 - *cocycles*, *cycles*: one for every bar, handed to the user. ASAph gives
   cocycles from dimension 1 on.
