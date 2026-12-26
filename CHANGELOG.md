@@ -1,14 +1,26 @@
 # Changelog
 
-## Not released
+## 1.1.0, 2026-12-26
 
-- Several matrices at once, prepared on all the cores and then computed one on
-  one thread each: `batch` in the library, `ripser_batch` in Python, several
-  files on the command line. What is said of a matrix of a batch names it
-  (`matrix 1: ...`), and a batch for which the system starts no thread is
-  computed on the calling thread. A worker that cannot get a thread of its own
-  takes no item, and the calling thread computes what is left.
-- Dimension 0 does not look at the groups of equal length.
+Compute several point clouds or distance matrices in one call. Results come
+back in input order, with the same bars and cocycles as separate calls.
+
+- Python adds `ripser_batch`. Set `workers` to limit how many matrices run at
+  once and `per_matrix` to override options for individual inputs.
+- The command line accepts multiple files. Use `--jobs N` to run up to N files
+  at once. Each file's output starts with its name in a batch.
+- Rust adds `batch`, `prepare_dense`, `prepare_sparse` and `run_prepared`.
+  The existing single-matrix APIs and progress callback remain compatible.
+- If workers cannot start or build their local thread pools, the calling
+  thread takes the remaining work. This also handles limited thread quotas
+  in forked Python processes.
+- Dimension 0 skips the scan for groups of edges of equal length.
+
+Batch processing prepares all inputs before computing the first result.
+Split large inputs into smaller batches to limit peak memory use.
+
+Thanks to [Sichao He](https://github.com/sichaohe) for
+[PR #1](https://github.com/Airs702/ASAph/pull/1).
 
 ## 1.0.0, 2026-12-25
 

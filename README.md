@@ -264,6 +264,21 @@ the cores; the passes over the edges follow, one matrix on one thread each.
 gives a matrix arguments of its own: `maxdim`, `thresh`, `coeff`, `do_cocycles`
 or `verbose`.
 
+For example, compute through dimension 2 on the full circle above and
+dimension 1 on every other point. Both calls use the same prime.
+
+```python
+from asaph import ripser_batch
+
+full, subsample = ripser_batch(
+    [points, points[::2]], workers=2, coeff=47,
+    per_matrix=[{"maxdim": 2}, {"maxdim": 1}],
+)
+```
+
+All inputs are prepared before the first result is computed. If memory is
+tight, split the list into smaller batches.
+
 ## Rust and the command line
 
 `rips_dense` and `rips_sparse` are the two entry points of the library, `prepare_dense`,

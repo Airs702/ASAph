@@ -29,6 +29,21 @@ result["cocycles"][1]    # one array per bar: vertices, then the coefficient
 `ripser` takes the arguments of the function of that name in ripser.py and
 returns a dictionary of the same form.
 
+In 1.1.0, `ripser_batch` computes several inputs at once and returns results
+in input order. Here the full circle and a subsample use different dimensions.
+
+```python
+from asaph import ripser_batch
+
+full, subsample = ripser_batch(
+    [points, points[::2]], workers=2, coeff=47,
+    per_matrix=[{"maxdim": 2}, {"maxdim": 1}],
+)
+```
+
+The batch prepares all inputs up front. For large matrices, use smaller
+batches to limit memory use.
+
 On 57 distance matrices of at most 1,200 points, most of them from neural
 recordings, a call up to dimension 2 takes 0.042 s on one thread, and 0.050 s
 with cocycles. On the same matrices ripser.py takes 58 s, and giotto-ph 6.2 s on
