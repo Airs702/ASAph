@@ -19,10 +19,14 @@ pub mod stars;
 pub mod store;
 pub mod sweep;
 
-pub use algorithm::{rips_dense, rips_sparse, Options};
+pub use algorithm::{
+    prepare_dense, prepare_sparse, rips_dense, rips_sparse, run_prepared, Options, Prepared,
+};
 pub use assembly::ColumnAssembler;
 pub use reduction::MatrixReducer;
 
 /// Called now and then as `progress(done, total, what)`: the steps done, the
-/// steps in all, and a line that says what is being done.
+/// steps in all, and a line that says what is being done. A `Box`, as in
+/// 1.0.0: `Options` owns it and is not `Clone`, and every matrix of a batch
+/// has its own (docs/adr/0022).
 pub type Progress = Box<dyn Fn(usize, usize, &str) + Send + Sync>;

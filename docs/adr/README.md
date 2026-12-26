@@ -28,6 +28,7 @@ needs a reason names the record, `docs/adr/0004`.
 | [0019](0019-the-lengths-are-cleaned-on-several-threads.md) | The lengths are cleaned on several threads |
 | [0020](0020-the-scatter-writes-lines-of-edges.md) | The scatter writes lines of edges without reading them first |
 | [0021](0021-a-byte-a-point-for-the-labels.md) | A byte a point says whether it has a label |
+| [0022](0022-a-batch-prepares-every-matrix-first.md) | A batch prepares every matrix, then runs one matrix on one thread |
 
 ## How to read the numbers
 

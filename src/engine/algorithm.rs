@@ -1,9 +1,10 @@
 // Derived from canns-lib 0.12.0 (Copyright 2025 Sichao He, Apache-2.0), changed.
 
-//! The entry points `rips_dense` and `rips_sparse`, dimension 0, and the choice
-//! between the pass over the edges and the column reduction for the others.
+//! The entry points `rips_dense` and `rips_sparse`, what is prepared before the
+//! pass over the edges, dimension 0, and the choice between the pass over the
+//! edges and the column reduction for the others.
 
-use super::{apparent, ColumnAssembler, MatrixReducer, Progress};
+use super::{apparent, one_pass::applies, ColumnAssembler, MatrixReducer, Progress};
 use crate::matrix::cofacets::MAX_VERTICES;
 use crate::matrix::{DenseDistanceMatrix, DistanceMatrix, SparseDistanceMatrix};
 use crate::switches::prep_threads;
@@ -111,6 +112,12 @@ fn use_sparse_representation(threshold: f32, max_finite: f32, has_non_finite: bo
 
 /// The bars of a full distance matrix.
 pub fn rips_dense(dist: DenseDistanceMatrix, options: Options) -> Result<RipsResults, String> {
+    Ok(run_prepared(prepare_dense(dist, options)?))
+}
+
+/// What is done to a full distance matrix before the pass over its edges; all
+/// of it can be done on many threads (docs/adr/0022).
+pub fn prepare_dense(dist: DenseDistanceMatrix, options: Options) -> Result<Prepared, String> {
     let modulus = checked_options(&options)?;
     let threshold = match options.threshold {
         f32::MAX | f32::INFINITY => dist.enclosing_radius(),
@@ -139,9 +146,13 @@ pub fn rips_dense(dist: DenseDistanceMatrix, options: Options) -> Result<RipsRes
     if use_sparse_representation(threshold, max_finite, has_non_finite) {
         let sparse = SparseDistanceMatrix::from_dense(&dist, threshold);
         drop(dist);
-        run(sparse, threshold, modulus, options, num_edges)
+        Ok(Prepared::Sparse(prepared(
+            sparse, threshold, modulus, options, num_edges,
+        )?))
     } else {
-        run(dist, threshold, modulus, options, num_edges)
+        Ok(Prepared::Dense(prepared(
+            dist, threshold, modulus, options, num_edges,
+        )?))
     }
 }
 
@@ -155,6 +166,19 @@ pub fn rips_sparse(
     n: i32,
     options: Options,
 ) -> Result<RipsResults, String> {
+    Ok(run_prepared(prepare_sparse(
+        rows, cols, values, n, options,
+    )?))
+}
+
+/// What is done to a sparse matrix before the pass over its edges.
+pub fn prepare_sparse(
+    rows: &[i32],
+    cols: &[i32],
+    values: &[f32],
+    n: i32,
+    options: Options,
+) -> Result<Prepared, String> {
     let modulus = checked_options(&options)?;
     let mut dist = SparseDistanceMatrix::from_coo(rows, cols, values, n, options.threshold)?;
     if options.max_dim >= 1 {
@@ -166,16 +190,33 @@ pub fn rips_sparse(
     let listed = rows.iter().zip(cols).zip(values);
     let edges = listed.filter(|&((i, j), &d)| i < j && d <= threshold);
     let num_edges = edges.count();
-    run(dist, threshold, modulus, options, num_edges)
+    Ok(Prepared::Sparse(prepared(
+        dist, threshold, modulus, options, num_edges,
+    )?))
 }
 
-fn run<M: DistanceMatrix>(
+/// A matrix of which everything is known that does not take the pass over its
+/// edges: what `run_prepared` takes, and what a batch has for every matrix
+/// before it runs any pass (docs/adr/0022).
+pub enum Prepared {
+    Dense(PreparedMatrix<DenseDistanceMatrix>),
+    Sparse(PreparedMatrix<SparseDistanceMatrix>),
+}
+
+/// A matrix with its edges in the order of the filtration.
+pub struct PreparedMatrix<M> {
+    ripser: Ripser<M>,
+    sorted: Sorted,
+    num_edges: usize,
+}
+
+fn prepared<M: DistanceMatrix>(
     dist: M,
     threshold: ValueT,
     modulus: CoefficientT,
     options: Options,
     num_edges: usize,
-) -> Result<RipsResults, String> {
+) -> Result<PreparedMatrix<M>, String> {
     let dim_max = options.max_dim as IndexT;
     // -0.0 becomes 0.0: `Cofacets::new` adds 1 to the bits of the threshold to
     // have the next larger number. This has to come after the last minimum:
@@ -186,10 +227,29 @@ fn run<M: DistanceMatrix>(
     ripser.verbose = options.verbose;
     ripser.progress = options.progress;
     ripser.progress_interval = options.progress_interval;
-    ripser.compute_barcodes();
-    let mut results = ripser.into_results();
-    results.num_edges = num_edges;
-    Ok(results)
+    let sorted = ripser.prepare();
+    Ok(PreparedMatrix {
+        ripser,
+        sorted,
+        num_edges,
+    })
+}
+
+/// The bars of a prepared matrix.
+pub fn run_prepared(prepared: Prepared) -> RipsResults {
+    match prepared {
+        Prepared::Dense(prepared) => prepared.run(),
+        Prepared::Sparse(prepared) => prepared.run(),
+    }
+}
+
+impl<M: DistanceMatrix> PreparedMatrix<M> {
+    fn run(mut self) -> RipsResults {
+        self.ripser.compute(self.sorted);
+        let mut results = self.ripser.into_results();
+        results.num_edges = self.num_edges;
+        results
+    }
 }
 
 /// One computation, from the matrix to the bars.
@@ -221,6 +281,16 @@ pub struct Ripser<M> {
 }
 
 type Edges = Option<Arc<Vec<ShortEdge>>>;
+
+/// The edges of a matrix in the order of the filtration, and what one pass
+/// over them needs to know.
+struct Sorted {
+    short: Edges,
+    long: Vec<DiameterIndexT>,
+    /// Whether one pass can take the edges, and the sum over the edges of how
+    /// many there are of the same length (`one_pass::applies`).
+    applies: Option<usize>,
+}
 
 impl<M: DistanceMatrix> Ripser<M> {
     pub fn new(
@@ -308,7 +378,7 @@ impl<M: DistanceMatrix> Ripser<M> {
         )
     }
 
-    fn reducer(&self, edges: &Edges) -> MatrixReducer<'_, M> {
+    fn reducer(&self, edges: &Edges, applies: Option<usize>) -> MatrixReducer<'_, M> {
         MatrixReducer::new(
             &self.dist,
             self.threshold,
@@ -316,10 +386,14 @@ impl<M: DistanceMatrix> Ripser<M> {
             self.modulus,
             &self.binomial_coeff,
             edges.clone(),
+            applies,
         )
     }
 
-    pub fn compute_barcodes(&mut self) {
+    /// The edges in the order of the filtration, and what one pass over them
+    /// needs to know. What can be done on many threads, and before any pass
+    /// (docs/adr/0022).
+    fn prepare(&mut self) -> Sorted {
         // 8 bytes per edge where the points can be numbered with 16 bits
         let short: Edges = self
             .dist
@@ -331,13 +405,6 @@ impl<M: DistanceMatrix> Ripser<M> {
         };
         let edges: &[ShortEdge] = short.as_deref().map_or(&[], |e| e);
         let count = edges.len().max(long.len());
-        let edge_at = |i: usize| -> DiameterIndexT {
-            if short.is_some() {
-                edges[i].into()
-            } else {
-                long[i]
-            }
-        };
 
         let pairs = (self.n as f64) * (self.n as f64 - 1.0) / 2.0;
         self.dist.set_rejected_share(if pairs > 0.0 {
@@ -345,6 +412,45 @@ impl<M: DistanceMatrix> Ripser<M> {
         } else {
             0.0
         });
+
+        // Both passes ask whether one pass can take the edges; it is looked at
+        // once, here. Dimension 0 has no pass.
+        let applies = if self.dim_max == 0 {
+            None
+        } else {
+            short
+                .as_deref()
+                .and_then(|edges| applies(edges, self.n as usize, self.modulus))
+        };
+        Sorted {
+            short,
+            long,
+            applies,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn compute_barcodes(&mut self) {
+        let sorted = self.prepare();
+        self.compute(sorted);
+    }
+
+    /// Dimension 0 and the passes over the edges of a prepared matrix.
+    fn compute(&mut self, sorted: Sorted) {
+        let Sorted {
+            short,
+            long,
+            applies,
+        } = sorted;
+        let edges: &[ShortEdge] = short.as_deref().map_or(&[], |e| e);
+        let count = edges.len().max(long.len());
+        let edge_at = |i: usize| -> DiameterIndexT {
+            if short.is_some() {
+                edges[i].into()
+            } else {
+                long[i]
+            }
+        };
 
         let tree = self.compute_dim_0_pairs(count, edge_at);
         if self.verbose {
@@ -362,7 +468,7 @@ impl<M: DistanceMatrix> Ripser<M> {
         if by_links && matches!(self.dim_max, 1 | 2) {
             let mut bars = std::mem::take(&mut self.births_and_deaths_by_dim);
             let mut cocycles = std::mem::take(&mut self.cocycles_by_dim);
-            let done = self.reducer(&short).compute_by_links(
+            let done = self.reducer(&short, applies).compute_by_links(
                 self.dim_max,
                 &mut bars,
                 &mut cocycles,
@@ -432,7 +538,7 @@ impl<M: DistanceMatrix> Ripser<M> {
             let in_one_pass = dim == 1
                 && short.is_some()
                 && !given_up
-                && self.reducer(&short).compute_pairs_in_one_pass(
+                && self.reducer(&short, applies).compute_pairs_in_one_pass(
                     &columns,
                     &mut pivots,
                     &mut bars,
@@ -444,7 +550,7 @@ impl<M: DistanceMatrix> Ripser<M> {
             if !in_one_pass {
                 // the column reduction reads the lengths by rows
                 self.dist.fill_rows();
-                self.reducer(&short).compute_pairs(
+                self.reducer(&short, applies).compute_pairs(
                     &columns,
                     &mut pivots,
                     dim,
@@ -581,5 +687,28 @@ mod sparse_representation_tests {
     #[test]
     fn infinite_max_finite_stays_dense() {
         assert!(!use_sparse_representation(200.0, f32::INFINITY, true));
+    }
+}
+
+#[cfg(test)]
+mod preparation_tests {
+    use super::{DenseDistanceMatrix, Ripser};
+
+    /// Dimension 0 has no pass over the edges: the groups of equal length are
+    /// not looked at for it.
+    #[test]
+    fn dimension_0_does_not_look_at_the_groups_of_equal_length() {
+        // five points on a line, one apart
+        let lengths: Vec<f32> = (1..5)
+            .flat_map(|u| (0..u).map(move |v| (u - v) as f32))
+            .collect();
+        let dist = DenseDistanceMatrix::from_lower_triangle(lengths).unwrap();
+        let applies = |dim_max| {
+            let mut ripser =
+                Ripser::new(dist.clone(), dim_max, f32::INFINITY, 1.0, 2, false).unwrap();
+            ripser.prepare().applies
+        };
+        assert!(applies(1).is_some());
+        assert_eq!(applies(0), None);
     }
 }

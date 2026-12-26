@@ -1226,7 +1226,7 @@ impl<M: DistanceMatrix> MatrixReducer<'_, M> {
         if self.ratio < 1.0 || columns.is_empty() {
             return None;
         }
-        applies(edges, n, self.modulus)?;
+        self.applies?;
         let mut walk = self.walk(edges, columns, all_pivots, cocycles, n.div_ceil(64), true);
         walk.run(n, always_together)?;
         Some(walk.out)
@@ -1390,8 +1390,9 @@ mod tests {
                 continue;
             }
             let binom = BinomialCoeffTable::new(n as IndexT, 5).unwrap();
+            let applies = applies(&edges, n, p);
             let edges = Some(Arc::new(edges));
-            let r = MatrixReducer::new(&m, threshold, 1.0, p, &binom, edges);
+            let r = MatrixReducer::new(&m, threshold, 1.0, p, &binom, edges, applies);
             let sorted = |mut pivots: Vec<(IndexT, PivotVal)>| -> Vec<_> {
                 pivots.sort_unstable_by_key(|x| x.0);
                 pivots

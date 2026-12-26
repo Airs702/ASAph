@@ -257,11 +257,19 @@ returns a dictionary of the same form. What is different:
 - `progress_bar=True` shows how far the run is, if tqdm is installed
   (`pip install "asaph[progress]"`).
 
+`ripser_batch(Xs, ...)` gives what `ripser` gives for every matrix of a list, in
+the order of the list. Every matrix is read, cleaned and sorted first, on all
+the cores; the passes over the edges follow, one matrix on one thread each.
+`workers` says how many matrices are computed at the same time, `per_matrix`
+gives a matrix arguments of its own: `maxdim`, `thresh`, `coeff`, `do_cocycles`
+or `verbose`.
+
 ## Rust and the command line
 
-`rips_dense` and `rips_sparse` are the two entry points of the library; the head of
-[src/lib.rs](src/lib.rs) has an example. The crate is not on crates.io:
-`cargo add asaph --git https://github.com/Airs702/ASAph`.
+`rips_dense` and `rips_sparse` are the two entry points of the library, `prepare_dense`,
+`prepare_sparse` and `run_prepared` their two stages, and `batch` takes many matrices
+through both; the head of [src/lib.rs](src/lib.rs) has an example. The crate is not on
+crates.io: `cargo add asaph --git https://github.com/Airs702/ASAph`.
 
 The program reads the lower triangle of a distance matrix, without its diagonal, as
 little-endian float32, row by row: (1, 0), (2, 0), (2, 1), (3, 0) and so on. With the
@@ -278,6 +286,10 @@ Python and Rust only.
 ```bash
 target/release/asaph --dim 2 --modulus 47 matrix.bin
 ```
+
+With several files, `asaph [options] FILE...`, the bars of a file follow a line `# FILE`.
+The files are read and prepared on all the cores, and then computed one file on one
+thread each; `--jobs N` computes N files at the same time.
 
 ## Versions
 
@@ -346,7 +358,9 @@ processors.
 For a dense matrix, parallel preparation requires at least 2,897 points and an
 explicit setting of `RAYON_NUM_THREADS` greater than one. All those threads count
 and sort the edges, and up to eight read the file. One thread copies a matrix
-from Python. The result is the same either way.
+from Python. The result is the same either way. A batch takes no notice of
+`RAYON_NUM_THREADS`: it prepares on all the cores and computes every matrix on one
+thread.
 
 On Linux with glibc 2.35 or newer, `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, set
 before the program or Python starts, puts large arrays on large pages. In one
@@ -386,6 +400,9 @@ lengths that it reads, where the system gives them to those who ask.
   the same time.
 - Many points around one large cavity are slow too: 2,400 points on a sphere take
   10.6 s, as many in a ball 0.16 s (informal times).
+- A batch holds every matrix that is prepared, with its edges sorted, until its
+  pass over the edges is done: two to three times the size of the matrix for
+  each. Eight matrices of 12,000 points took 5.8 GB.
 - The highest prime is 251. With more than 16 points (copies left out do not
   count) the highest dimension is 15, and with more than 75 it is lower, because of
   the 55 bits.

@@ -65,6 +65,10 @@ pub struct MatrixReducer<'a, M> {
     pub multiplicative_inverse: Vec<CoefficientT>,
     /// Every edge of the filtration, shortest first, if the caller has it.
     pub sorted_edges: Option<Arc<Vec<ShortEdge>>>,
+    /// Whether one pass can take the edges, and the sum over the edges of how
+    /// many there are of the same length: what `one_pass::applies` gave the
+    /// caller for `sorted_edges`.
+    pub applies: Option<usize>,
 }
 
 impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
@@ -75,6 +79,7 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
         modulus: CoefficientT,
         binomial_coeff: &'a BinomialCoeffTable,
         sorted_edges: Option<Arc<Vec<ShortEdge>>>,
+        applies: Option<usize>,
     ) -> Self {
         Self {
             dist,
@@ -85,6 +90,7 @@ impl<'a, M: DistanceMatrix> MatrixReducer<'a, M> {
             binomial_coeff,
             multiplicative_inverse: multiplicative_inverse_vector(modulus),
             sorted_edges,
+            applies,
         }
     }
 
