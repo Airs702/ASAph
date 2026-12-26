@@ -73,6 +73,81 @@ def test_a_batch_works_where_no_thread_can_be_started():
     assert batched == [alone, alone]
 
 
+def allow_one_more_thread():
+    """`RLIMIT_NPROC` one above the tasks the real UID has now: the system
+    starts one more thread for this process, and no second one."""
+    import os
+    import resource
+
+    uid = os.getuid()
+    tasks = 0
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/status") as status:
+                fields = dict(
+                    line.split(":", 1) for line in status.read().splitlines() if ":" in line
+                )
+            if int(fields["Uid"].split()[0]) == uid:
+                tasks += int(fields["Threads"])
+        except (OSError, KeyError, ValueError, IndexError):
+            # a process that ends while it is read
+            continue
+    # Another process of the same user that starts a thread meanwhile takes the
+    # slot: the batch is computed all the same, on the calling thread.
+    resource.setrlimit(resource.RLIMIT_NPROC, (tasks + 1, tasks + 1))
+
+
+def alone_and_batched_where_one_more_thread(d, how, send):
+    """What a single call and a batch of two copies of `d` give, for a forked
+    child that may start one more thread."""
+    allow_one_more_thread()
+    alone = everything(ripser(d, **how))
+    send.send((alone, [everything(g) for g in ripser_batch([d, d], workers=1, **how)]))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="fork is only safe with NumPy on Linux")
+def test_a_batch_works_where_only_one_more_thread_can_be_started():
+    """A child that may start one more thread computes a batch as it computes a
+    single call. The worker that takes the last thread cannot build the pool of
+    its item; where it computes the item all the same, its columns wait for the
+    threads of a pool that a forked child does not have."""
+    x = np.random.default_rng(39).normal(size=(60, 3))
+    d = np.linalg.norm(x[:, None, :] - x[None, :, :], axis=2)
+    # A prime above 127: the column reduction, which asks the threads of the
+    # process for its columns.
+    how = dict(maxdim=2, coeff=131, distance_matrix=True)
+    ripser(d, **how)  # starts the threads of this process
+    context = multiprocessing.get_context("fork")
+    mine, theirs = context.Pipe()
+    # A process, not a pool: a pool starts threads in the parent after its fork,
+    # which the child would not count.
+    process = context.Process(
+        target=alone_and_batched_where_one_more_thread, args=(d, how, theirs)
+    )
+    process.start()
+    theirs.close()
+    try:
+        finished = False
+        for _ in range(600):
+            if mine.poll(0.1):
+                finished = True
+                break
+            if not process.is_alive():
+                # what it sent before it ended
+                finished = mine.poll(1)
+                break
+        assert finished, f"the batch did not finish in 60 s (child: {process.exitcode})"
+        alone, batched = mine.recv()
+    finally:
+        process.join(timeout=5)
+        if process.is_alive():
+            process.terminate()
+            process.join()
+    assert batched == [alone, alone]
+
+
 ONE_PASS = """
 import numpy as np
 from asaph import ripser

@@ -27,10 +27,11 @@ Decided 2026-12-25.
 - `Progress` stays the `Box` of 1.0.0 and `Options` is not `Clone`:
   `prepare_dense` and `prepare_sparse` take `Options` by value, and every item
   of a batch has its own options and its own report.
-- A worker is started with `std::thread::Builder::spawn_scoped`. The ones that
-  start take the whole queue; where none starts, the calling thread takes it.
-  Where the pool of the preparation cannot be built, an item asks for one
-  thread to prepare and one to read a file.
+- A worker is started with `std::thread::Builder::spawn_scoped`. A worker that
+  starts takes items from the queue while it has a pool of one thread; where
+  the system starts no worker, or a worker cannot build its pool, the calling
+  thread takes what is left. Where the pool of the preparation cannot be
+  built, an item asks for one thread to prepare and one to read a file.
 - A panic in an item is the error of that item (`batch::guarded`).
 - Python: `ripser_batch`, which copies its matrices while it holds the
   interpreter lock, as one call does. Command line: several files, `--jobs N`;
@@ -57,6 +58,15 @@ caller written against 1.0.0, which gives a `Box` to `Options.progress`, did
 not compile any more. And `scope.spawn` panicked in a child that may not start
 a thread (`RLIMIT_NPROC` of 0), where a single call is computed all the
 same.
+
+A third thing was changed after the second review (atrbuteagency, 2026-12-26).
+In a child that may start one more thread (`RLIMIT_NPROC` one above the tasks
+of the real UID) the worker took the last thread, its pool could not be built,
+and the item ran on that thread all the same. A forked child is given a pool
+of its own on the calling thread (`without_gil`); a thread that is in no pool
+asks the global pool, which a forked child inherits without its threads, and
+the columns of the item waited for ever. A worker without a pool takes no item
+now, and the calling thread computes what is left.
 
 ## What it costs
 

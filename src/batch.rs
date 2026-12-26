@@ -3,8 +3,8 @@
 //! threads that read the lengths, sort the edges and look at the groups of
 //! equal length are shared between the items. Then `run` is given every item
 //! that was prepared, each on a thread of its own and on no other thread
-//! (docs/adr/0022). Where the system starts no thread for a worker, the
-//! calling thread takes the items.
+//! (docs/adr/0022). Where the system starts no thread for a worker, or a
+//! worker cannot get a pool of one thread, the calling thread takes the items.
 
 use crate::switches::{ask, Threads};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -94,7 +94,8 @@ where
 }
 
 /// What `run` gives for every item, in the order of the items. A worker takes
-/// the next item until there is none left.
+/// the next item until there is none left; the calling thread takes what the
+/// workers left.
 fn run_all<P, R>(
     prepared: Vec<Option<Result<P, String>>>,
     workers: usize,
@@ -127,28 +128,24 @@ where
     {
         // a pool of one thread: what the item asks of the threads of the
         // process, and the pool of the process itself, are not its
-        let worker = || match rayon::ThreadPoolBuilder::new().num_threads(1).build() {
-            Ok(pool) => pool.install(work),
-            Err(_) => work(),
+        let worker = || {
+            // Where the pool cannot be built, the worker takes no item: what
+            // the item does on many threads would wait for the threads of a
+            // pool that it is not in, and a forked child has none. The calling
+            // thread computes what is left.
+            if let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(1).build() {
+                pool.install(work);
+            }
         };
-        let started = std::thread::scope(|scope| {
-            let mut started = 0;
+        std::thread::scope(|scope| {
             for _ in 0..workers {
                 // A worker that the system does not start is not a reason to
                 // panic: the ones that are started take the whole queue, and
-                // where none is, the calling thread takes it.
-                if std::thread::Builder::new()
-                    .spawn_scoped(scope, worker)
-                    .is_ok()
-                {
-                    started += 1;
-                }
+                // the calling thread takes what they left.
+                let _ = std::thread::Builder::new().spawn_scoped(scope, worker);
             }
-            started
         });
-        if started == 0 {
-            worker();
-        }
+        work();
     }
     #[cfg(not(feature = "parallel"))]
     {

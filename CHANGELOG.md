@@ -6,7 +6,8 @@
   one thread each: `batch` in the library, `ripser_batch` in Python, several
   files on the command line. What is said of a matrix of a batch names it
   (`matrix 1: ...`), and a batch for which the system starts no thread is
-  computed on the calling thread.
+  computed on the calling thread. A worker that cannot get a thread of its own
+  takes no item, and the calling thread computes what is left.
 - Dimension 0 does not look at the groups of equal length.
 
 ## 1.0.0, 2026-12-25
