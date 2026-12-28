@@ -1,0 +1,84 @@
+# 0023. The loops over rows of bits use NEON on aarch64
+
+Decided 2026-12-28.
+
+## Decision
+
+`kernel_for` has a branch for aarch64 beside the one for AVX2 (0008): the lane
+is `uint64x2_t`, two words at a time, with the same widths fixed when the
+loops are compiled. NEON is part of every aarch64, so the processor is not
+asked, and the word-by-word kernels are not built there.
+
+## Why
+
+- Until now every aarch64 processor, those of Apple among them, ran `look` and
+  `skip` one word at a time, with the length of the row not known when the
+  loops were compiled. It was the only family left out of 0008.
+- `lanes!` and `some_lane!` ask nothing of a lane but `Lane`, and a row is a
+  multiple of four words from five words on (`width`), so two words fit the
+  rows as they are.
+- `Lane::is_zero` takes the largest of the four 32-bit halves: the standard
+  library has no reduction of 64 bits.
+
+## Numbers
+
+Not the protocol of benchmarks/README.md: 2026-12-28, an Apple M4, macOS
+26.7.1, rustc 1.100.0, one program at a time while other programs used the
+machine (load average about 7.5). The two programs are this branch and its
+parent, both built with the release profile; five rounds, the two taking
+turns; seconds of the whole program from start to exit, the smallest of the
+five. The matrices are synthetic (Gaussian points in 10 dimensions, a Clifford
+torus, a sphere), not the recordings of the formal timing, and the threshold
+is a percentile of the distances of each matrix. The modulus is 47 where
+nothing else is said.
+
+| Matrix | Dimension | Threshold | Words a row | 64 bits | 128 bits | Speed-up |
+|---|---:|---:|---:|---:|---:|---:|
+| Gaussian, 4,000 points | 2 | 2.8115 | 64 | 0.275 | 0.274 | 1.00 |
+| Gaussian, 4,000 points | 2 | 4.0801 | 64 | 0.747 | 0.749 | 1.00 |
+| Torus, 4,000 points | 2 | 1.0339 | 64 | 0.837 | 0.800 | 1.05 |
+| Torus, 4,000 points | 2 | 1.3365 | 64 | 3.803 | 3.823 | 0.99 |
+| Gaussian, 8,000 points | 2 | 2.8000 | 128 | 1.916 | 1.930 | 0.99 |
+| Torus, 8,000 points | 2 | 0.7600 | 128 | 2.571 | 2.539 | 1.01 |
+| Sphere, 1,200 points | 2 | 2.0000 | 20 | 0.786 | 0.780 | 1.01 |
+| Torus, 1,200 points | 2 | 2.0000 | 20 | 0.077 | 0.071 | 1.08 |
+| Gaussian, 4,000 points | 1 | 4.0801 | 64 | 0.116 | 0.109 | 1.06 |
+| Torus, 4,000 points | 1 | 1.3365 | 64 | 0.580 | 0.456 | 1.27 |
+| Gaussian, 8,000 points | 1 | 3.5000 | 128 | 0.478 | 0.431 | 1.11 |
+| Torus, 8,000 points | 1 | 1.0300 | 128 | 4.024 | 3.352 | 1.20 |
+| Torus, 4,000 points, modulo 2 | 2 | 1.0339 | 64 | 0.832 | 0.801 | 1.04 |
+| Torus, 4,000 points, modulo 251 | 2 | 1.0339 | 64 | 95.880 | 95.449 | 1.00 |
+
+The geometric mean of the fourteen ratios is 1.06, and 1.06 with the medians
+of the five runs. The four cases of dimension 1 gain 1.06 to 1.27. The ten of
+dimension 2 lie between 0.99 and 1.08, which this machine does not tell apart
+from no change.
+
+The two programs print the same bytes of bars in all fourteen cases, and the
+same number of cocycle entries in three of them (20,016,403; 11,929,403 and
+1,583,630).
+
+## What was not measured
+
+- The 60 matrices of the formal timing, and its protocol on the machine of
+  benchmarks/README.md.
+- The lane without the fixed widths and the fixed widths without the lane: the
+  parent commit has neither on aarch64.
+- Other aarch64 processors.
+- The three loops that use SSE2 on x86_64 (`neq64` in `sweep.rs`, `differ64` in
+  `one_pass.rs`, `accept_mask` in `cofacets.rs`). aarch64 runs their portable
+  code, which was not changed.
+- The rows fetched ahead: they are x86_64 only, as before.
+
+## Cost
+
+- The word-by-word kernels are not built on aarch64, so `OFF_WIDE=1` of
+  `benchmarks/why/variants.py` has nothing to switch off there, and its scratch
+  copy does not build on aarch64 at all: the clock in `src/off.rs` reads
+  `core::arch::x86_64::_rdtsc` (2026-12-28). The tests were run on the parent
+  commit instead, which is that build.
+- A row of one to three words still goes word by word, as with AVX2.
+
+## Where
+
+`Lane for uint64x2_t` and `kernel_for` in `src/engine/stars.rs`.

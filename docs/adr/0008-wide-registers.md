@@ -7,9 +7,10 @@ Decided 2026-12-23.
 The pass over the edges works on rows of bits, one bit for each point. The two
 loops that pass over edges, `look` and `skip`, are written with a trait of our
 own (`Lane`): 256 bits at a time where the processor has AVX2 and a row has at
-least four words, else 64. `kernel_for` asks the processor when the program
-runs, so one build fits all. For the usual widths of a row the length is fixed
-when the loops are compiled. The loops for the other edges go word by word.
+least four words, 128 on aarch64 (0023), else 64. `kernel_for` asks the
+processor when the program runs, so one build fits all. For the usual widths
+of a row the length is fixed when the loops are compiled. The loops for the
+other edges go word by word.
 
 ## Why
 
@@ -46,12 +47,14 @@ when the loops are compiled. The loops for the other edges go word by word.
 
 ## Cost
 
-Processors without AVX2, those of Apple among them, take another path through
-the same loops. It was tried with a build of its own on 47,397 random inputs and
-in 126 runs on 63 other matrices, most of them from recordings, without a
-difference. No test of the repository takes it on a processor that has AVX2.
-After a change of these loops run the tests with such a build too: `OFF_WIDE=1`
-on the copy that `benchmarks/why/variants.py` makes.
+Processors without AVX2 take another path through the same loops; those of
+Apple have had 128 bits since 0023. It was tried with a build of its own on
+47,397 random inputs and in 126 runs on 63 other matrices, most of them from
+recordings, without a difference. No test of the repository takes it on a
+processor that has AVX2. After a change of these loops run the tests with such
+a build too: `OFF_WIDE=1` on the copy that `benchmarks/why/variants.py` makes;
+on aarch64, where that copy does not build, the commit before the change is
+that build.
 
 ## Where
 
