@@ -336,7 +336,34 @@ fn differ64(a: &[Code], b: &[Code]) -> u64 {
         }
         m
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    // SAFETY: both slices hold 64 entries, and NEON is part of every aarch64.
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        use std::arch::aarch64::*;
+        const BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
+        let bits = vld1q_u8(BITS.as_ptr());
+        let mut m = 0u64;
+        for i in 0..4 {
+            let eq = |k: usize| {
+                vceqq_u32(
+                    vld1q_u32(a.as_ptr().add(16 * i + 4 * k)),
+                    vld1q_u32(b.as_ptr().add(16 * i + 4 * k)),
+                )
+            };
+            // as the packs on x86: the 16 masks of 32-bit lanes become 16 bytes
+            let e = vcombine_u8(
+                vmovn_u16(vcombine_u16(vmovn_u32(eq(0)), vmovn_u32(eq(1)))),
+                vmovn_u16(vcombine_u16(vmovn_u32(eq(2)), vmovn_u32(eq(3)))),
+            );
+            let ne = vmvnq_u8(e);
+            let t = vandq_u8(ne, bits);
+            let lo = vaddv_u8(vget_low_u8(t)) as u64;
+            let hi = vaddv_u8(vget_high_u8(t)) as u64;
+            m |= (lo | (hi << 8)) << (16 * i);
+        }
+        m
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         (0..64).fold(0, |m, i| m | ((a[i] != b[i]) as u64) << i)
     }

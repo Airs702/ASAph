@@ -118,9 +118,9 @@ struct Scratch {
     left: Vec<u64>,
 }
 
-/// A few words of a row of bits in one register: one word, or four with AVX2.
-/// Written with intrinsics, because the compiler turns short loops of known
-/// length into one instruction per word (docs/adr/0008).
+/// A few words of a row of bits in one register: one word, two with NEON or
+/// four with AVX2. Written with intrinsics, because the compiler turns short
+/// loops of known length into one instruction per word (docs/adr/0008).
 ///
 /// # Safety
 /// The processor must have the instructions of the type that implements it.
@@ -201,6 +201,44 @@ impl Lane for std::arch::x86_64::__m256i {
     #[inline(always)]
     unsafe fn is_zero(self) -> bool {
         std::arch::x86_64::_mm256_testz_si256(self, self) == 1
+    }
+}
+
+/// Two words, with NEON.
+#[cfg(target_arch = "aarch64")]
+impl Lane for std::arch::aarch64::uint64x2_t {
+    const WORDS: usize = 2;
+    #[inline(always)]
+    unsafe fn zero() -> Self {
+        std::arch::aarch64::vdupq_n_u64(0)
+    }
+    #[inline(always)]
+    unsafe fn at(row: &[u64], j: usize) -> Self {
+        let two = &row[j..j + 2];
+        std::arch::aarch64::vld1q_u64(two.as_ptr())
+    }
+    #[inline(always)]
+    unsafe fn put(self, row: &mut [u64], j: usize) {
+        let two = &mut row[j..j + 2];
+        std::arch::aarch64::vst1q_u64(two.as_mut_ptr(), self)
+    }
+    #[inline(always)]
+    unsafe fn and(self, other: Self) -> Self {
+        std::arch::aarch64::vandq_u64(self, other)
+    }
+    #[inline(always)]
+    unsafe fn or(self, other: Self) -> Self {
+        std::arch::aarch64::vorrq_u64(self, other)
+    }
+    #[inline(always)]
+    unsafe fn without(self, other: Self) -> Self {
+        std::arch::aarch64::vbicq_u64(self, other)
+    }
+    #[inline(always)]
+    unsafe fn is_zero(self) -> bool {
+        // no reduction of 64 bits: that of the four halves is zero exactly
+        // when both words are
+        std::arch::aarch64::vmaxvq_u32(std::arch::aarch64::vreinterpretq_u32_u64(self)) == 0
     }
 }
 
@@ -463,22 +501,65 @@ fn kernel_for(words: usize) -> Kernel {
                 16: __m256i, 20: __m256i, 24: __m256i, 28: __m256i, 32: __m256i);
         }
     }
-    let _ = words;
-    unsafe fn look_plain(
-        near: &[u64],
-        plane: Option<&[u64]>,
-        u: usize,
-        v: usize,
-        s: &mut Scratch,
-    ) -> Link {
-        look::<u64>(s.link.len(), near, plane, u, v, s)
+    #[cfg(target_arch = "aarch64")]
+    {
+        // NEON is part of every aarch64, so the processor is not asked
+        // (docs/adr/0008).
+        use std::arch::aarch64::uint64x2_t;
+        unsafe fn look_wide<L: Lane, const W: usize>(
+            near: &[u64],
+            plane: Option<&[u64]>,
+            u: usize,
+            v: usize,
+            s: &mut Scratch,
+        ) -> Link {
+            let words = if W == 0 { s.link.len() } else { W };
+            look::<L>(words, near, plane, u, v, s)
+        }
+        unsafe fn skip_wide<L: Lane, const W: usize>(
+            a: &mut Ahead,
+            s: &mut Scratch,
+        ) -> (usize, Option<Link>) {
+            skip::<L>(if W == 0 { s.link.len() } else { W }, a, s)
+        }
+        macro_rules! wide {
+            ($($w:literal: $lane:ty),*) => {
+                match words {
+                    $($w => Kernel {
+                        look: look_wide::<$lane, $w>,
+                        skip: skip_wide::<$lane, $w>,
+                    },)*
+                    // `width` gives whole registers
+                    _ => Kernel {
+                        look: look_wide::<uint64x2_t, 0>,
+                        skip: skip_wide::<uint64x2_t, 0>,
+                    },
+                }
+            };
+        }
+        debug_assert!(words < 4 || words & 3 == 0);
+        wide!(1: u64, 2: u64, 3: u64, 4: uint64x2_t, 8: uint64x2_t, 12: uint64x2_t,
+            16: uint64x2_t, 20: uint64x2_t, 24: uint64x2_t, 28: uint64x2_t, 32: uint64x2_t)
     }
-    unsafe fn skip_plain(a: &mut Ahead, s: &mut Scratch) -> (usize, Option<Link>) {
-        skip::<u64>(s.link.len(), a, s)
-    }
-    Kernel {
-        look: look_plain,
-        skip: skip_plain,
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        let _ = words;
+        unsafe fn look_plain(
+            near: &[u64],
+            plane: Option<&[u64]>,
+            u: usize,
+            v: usize,
+            s: &mut Scratch,
+        ) -> Link {
+            look::<u64>(s.link.len(), near, plane, u, v, s)
+        }
+        unsafe fn skip_plain(a: &mut Ahead, s: &mut Scratch) -> (usize, Option<Link>) {
+            skip::<u64>(s.link.len(), a, s)
+        }
+        Kernel {
+            look: look_plain,
+            skip: skip_plain,
+        }
     }
 }
 

@@ -75,7 +75,44 @@ fn accept_mask(
         }
         mask
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(target_arch = "aarch64")]
+    {
+        use std::arch::aarch64::{
+            vaddvq_u32, vandq_u32, vcleq_f32, vdupq_n_f32, vld1q_f32, vld1q_u32, vmaxnmq_f32,
+        };
+        const BITS: [u32; 4] = [1, 2, 4, 8];
+        let mut mask = 0u64;
+        let mut i = 0;
+        // NEON is part of every aarch64 target, so no detection is needed.
+        // SAFETY: the caller guarantees `start + at + len <= rows.len()`, so
+        // the four entries read are inside `rows`.
+        unsafe {
+            let limit = vdupq_n_f32(threshold);
+            let floor = vdupq_n_f32(own);
+            while i + 4 <= len {
+                let mut max = floor;
+                for &start in starts {
+                    debug_assert!(start + at + i + 4 <= rows.len());
+                    let d = vld1q_f32(rows.as_ptr().add(start + at + i));
+                    // returns `max` when `d` is NaN
+                    max = vmaxnmq_f32(d, max);
+                }
+                let ok = vcleq_f32(max, limit);
+                mask |= (vaddvq_u32(vandq_u32(ok, vld1q_u32(BITS.as_ptr()))) as u64) << i;
+                i += 4;
+            }
+        }
+        while i < len {
+            let mut max = own;
+            for &start in starts {
+                max = max.max(rows[start + at + i]);
+            }
+            mask |= ((max <= threshold) as u64) << i;
+            i += 1;
+        }
+        mask
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         accept_mask_portable(rows, starts, at, len, own, threshold)
     }
@@ -83,7 +120,7 @@ fn accept_mask(
 
 /// `accept_mask` without architecture-specific instructions: row by row
 /// into a buffer, which the compiler turns into vector code where it can.
-#[cfg_attr(target_arch = "x86_64", allow(dead_code))]
+#[cfg_attr(any(target_arch = "x86_64", target_arch = "aarch64"), allow(dead_code))]
 #[inline(always)]
 fn accept_mask_portable(
     rows: &[f32],

@@ -29,6 +29,8 @@ needs a reason names the record, `docs/adr/0004`.
 | [0020](0020-the-scatter-writes-lines-of-edges.md) | The scatter writes lines of edges without reading them first |
 | [0021](0021-a-byte-a-point-for-the-labels.md) | A byte a point says whether it has a label |
 | [0022](0022-a-batch-prepares-every-matrix-first.md) | A batch prepares every matrix, then runs one matrix on one thread |
+| [0023](0023-wide-registers-on-arm.md) | The loops over rows of bits use NEON on aarch64 |
+| [0024](0024-neon-for-the-masks-on-arm.md) | The three loops that build a mask use NEON on aarch64 |
 
 ## How to read the numbers
 
