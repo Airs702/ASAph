@@ -39,20 +39,30 @@ smallest of seven rounds, the two forms taking turns:
 | `differ64` | 34.758 ns | 18.351 ns | 1.89 |
 | `accept_mask`, 64 entries over two rows | 57.294 ns | 28.799 ns | 1.99 |
 
-**A whole run.** The two programs are the parent of 0023 and this branch, both
-built with the release profile; five rounds, the two taking turns; seconds of
-the whole program from start to exit. The ratio base over branch, the smallest
-of the five, one column for each machine:
+**A whole run.** Four programs, all built with the release profile: the parent
+of 0023 (base), that commit alone (lane), the parent with the three loops
+(masks), and the branch with both (both). Five rounds, the programs taking
+turns; seconds of the whole program from start to exit. The ratio base over
+each, the smallest of the five, one column for each machine:
 
-| Matrix | j1 | j2 | j3 | j4 |
-|---|---:|---:|---:|---:|
-| Gaussian in 10 dimensions, 1,200 points, dimension 3, threshold 2.5 | 1.137 | 1.110 | 1.134 | 1.145 |
-| the same, modulo 2 | 1.156 | 1.122 | 1.131 | 1.141 |
-| Torus, 1,200 points, dimension 2, threshold 2.0, modulo 251 | 0.993 | 0.988 | 1.002 | 0.982 |
-| Geometric mean | 1.093 | 1.071 | 1.087 | 1.086 |
+| Matrix | Program | j1 | j2 | j3 | j4 |
+|---|---|---:|---:|---:|---:|
+| Gaussian in 10 dimensions, 1,200 points, dimension 3, threshold 2.5 | lane | 1.020 | 1.003 | 0.992 | 0.997 |
+| | masks | 1.140 | 1.134 | 1.104 | 1.134 |
+| | both | 1.129 | 1.126 | 1.127 | 1.129 |
+| the same, modulo 2 | lane | 0.983 | 1.012 | 1.010 | 1.009 |
+| | masks | 1.136 | 1.138 | 1.117 | 1.133 |
+| | both | 1.126 | 1.124 | 1.127 | 1.120 |
+| Torus, 1,200 points, dimension 2, threshold 2.0, modulo 251 | lane | 0.988 | 0.999 | 0.987 | 1.010 |
+| | masks | 0.986 | 0.986 | 0.984 | 0.999 |
+| | both | 0.984 | 0.974 | 0.995 | 0.996 |
 
-With the median of the five the geometric means are 1.085, 1.083, 1.082 and
-1.073. The two programs print the same bytes of bars in all three cases.
+The geometric mean of the three ratios is 0.996 to 1.005 for the lane alone
+and 1.067 to 1.087 for the three loops alone: the gain is the three loops,
+and the lane of 0023 adds nothing that these machines can tell apart. With
+the median of the five the geometric means are 1.078 to 1.084 for the three
+loops alone. All four programs print the same bytes of bars in all three
+cases.
 
 **How often the three are called.** Counted with a build of its own on one of
 the machines: 2,138 calls of `neq64`, 3,896 of `differ64` and 687,081 of
@@ -72,11 +82,10 @@ cases. The loops are reached with dimension 3, or with a large prime.
 
 - The 60 matrices of the formal timing, and its protocol on the machine of
   benchmarks/README.md.
-- Other aarch64 processors, an Apple M4 among them.
-- Dimension 3 with more than 1,200 points: one run takes long on a Jetson.
-- The three loops without the lane of 0023: the branch that was timed has
-  both. The lane alone was 0.995 to 1.000 in dimension 1 and 2 on the same
-  four machines (2026-12-28).
+- An Apple M4, and other aarch64 processors.
+- Dimension 3 with more than 1,200 points: one run of 4,000 points takes
+  223 s on a Jetson, four programs and five rounds more than an hour.
+- Dimension 3 and a large prime together.
 
 ## Cost
 

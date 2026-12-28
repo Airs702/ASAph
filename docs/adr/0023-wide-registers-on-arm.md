@@ -58,13 +58,22 @@ The two programs print the same bytes of bars in all fourteen cases, and the
 same number of cocycle entries in three of them (20,016,403; 11,929,403 and
 1,583,630).
 
+**On four Jetson Orin.** 2026-12-28, each with a Cortex-A78AE, six cores,
+7.6 GB, Ubuntu 22.04.5, glibc 2.35, rustc 1.100.0, idle, five rounds with the
+two programs taking turns, whole programs from start to exit. Thirteen
+matrices of dimension 1 or 2 modulo 47 give 0.995 to 1.000, and the three
+cases of dimension 3 or modulo 251 of 0024 give 0.996 to 1.005: these
+machines do not tell the lane apart from no change. The gain of 1.06 above is
+that of the Apple M4.
+
 ## What was not measured
 
 - The 60 matrices of the formal timing, and its protocol on the machine of
   benchmarks/README.md.
 - The lane without the fixed widths and the fixed widths without the lane: the
   parent commit has neither on aarch64.
-- Other aarch64 processors.
+- An Apple M4 is the only aarch64 processor whose numbers are in full above;
+  four Jetson Orin are in the second table.
 - The three loops that use SSE2 on x86_64 (`neq64` in `sweep.rs`, `differ64` in
   `one_pass.rs`, `accept_mask` in `cofacets.rs`). aarch64 ran their portable
   code then; they have NEON now (0024).
