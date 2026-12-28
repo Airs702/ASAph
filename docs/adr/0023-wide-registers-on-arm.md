@@ -67,7 +67,7 @@ same number of cocycle entries in three of them (20,016,403; 11,929,403 and
 - Other aarch64 processors.
 - The three loops that use SSE2 on x86_64 (`neq64` in `sweep.rs`, `differ64` in
   `one_pass.rs`, `accept_mask` in `cofacets.rs`). aarch64 runs their portable
-  code, which was not changed.
+  code, which was not changed; NEON was tried for them later (0024).
 - The rows fetched ahead: they are x86_64 only, as before.
 
 ## Cost
