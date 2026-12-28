@@ -62,14 +62,34 @@ same number of cocycle entries in three of them (20,016,403; 11,929,403 and
 7.6 GB, Ubuntu 22.04.5, glibc 2.35, rustc 1.100.0, idle, five rounds with the
 two programs taking turns, whole programs from start to exit. Thirteen
 matrices of dimension 1 or 2 modulo 47 give 0.995 to 1.000, and the three
-cases of dimension 3 or modulo 251 of 0024 give 0.996 to 1.005: these
-machines do not tell the lane apart from no change. The gain of 1.06 above is
-that of the Apple M4.
+cases of dimension 3 or modulo 251 of 0024 give 0.996 to 1.005: on these
+synthetic matrices the machines do not tell the lane apart from no change.
+The gain of 1.06 above is that of the Apple M4.
+
+**On the 60 matrices of the formal timing.** 2026-12-28, the same four
+machines, idle, five rounds with four programs taking turns (0024), whole
+programs from start to exit, modulus 2 with `--cocycles` and the threshold
+of each matrix in the benchmark data. The ratio of base over the lane, the
+smallest of the five, a geometric mean over the 60 matrices:
+
+| Highest dimension | j1 | j2 | j3 | j4 |
+|---|---:|---:|---:|---:|
+| 2 | 1.109 | 1.112 | 1.108 | 1.105 |
+| 1 | 1.026 | 1.029 | 1.023 | 1.027 |
+
+With the medians of the five the geometric means are 1.108 to 1.114 in
+dimension 2 and 1.022 to 1.030 in dimension 1. Here the machines do tell the
+lane apart from no change, in the same one pass over the edges as the
+thirteen matrices above. What makes the two sets differ was not measured:
+the share of a run that `look` and `skip` take is not known for either. With
+a modulus of 251, which leaves the pass over the edges, the lane is 1.000 to
+1.001 in dimension 2 and 0.998 to 1.006 in dimension 1 on four of the 60
+matrices (0024).
 
 ## What was not measured
 
-- The 60 matrices of the formal timing, and its protocol on the machine of
-  benchmarks/README.md.
+- The protocol of benchmarks/README.md on its machine: the 60 matrices were
+  timed on four Jetson Orin, not there.
 - The lane without the fixed widths and the fixed widths without the lane: the
   parent commit has neither on aarch64.
 - An Apple M4 is the only aarch64 processor whose numbers are in full above;
