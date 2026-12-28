@@ -111,7 +111,30 @@ fn neq64(a: &[u8], add: u8, b: &[u8], p: u8) -> u64 {
         }
         m
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    // SAFETY: both slices hold 64 entries, and NEON is part of every aarch64.
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        use std::arch::aarch64::*;
+        const BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
+        let bits = vld1q_u8(BITS.as_ptr());
+        let (k, pp) = (vdupq_n_u8(add), vdupq_n_u8(p));
+        let mut m = 0u64;
+        for i in 0..4 {
+            let x = vld1q_u8(a.as_ptr().add(16 * i));
+            let y = vld1q_u8(b.as_ptr().add(16 * i));
+            let s = vaddq_u8(x, k);
+            let s = vminq_u8(s, vsubq_u8(s, pp));
+            // NEON has no movemask: each byte of the comparison is weighted
+            // with its bit and the halves are summed (docs/adr/0024).
+            let ne = vmvnq_u8(vceqq_u8(s, y));
+            let t = vandq_u8(ne, bits);
+            let lo = vaddv_u8(vget_low_u8(t)) as u64;
+            let hi = vaddv_u8(vget_high_u8(t)) as u64;
+            m |= (lo | (hi << 8)) << (16 * i);
+        }
+        m
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         let mut m = 0u64;
         for i in 0..64 {
